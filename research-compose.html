@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Research Draft Review</title>
+  <link rel="stylesheet" href="research-compose.css">
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script defer src="research-compose-rules.js"></script>
+  <script defer src="research-compose.js"></script>
+</head>
+<body>
+  <h1>Review before sending</h1>
+  <p class="intro">Check a proposal waiver or one-time PI-status request for missing information, then add prompts to complete your draft.</p>
+  <label for="requestType">What are you requesting?</label>
+  <select id="requestType">
+    <option value="one_time_pi">One-time PI / Co-PI status</option>
+    <option value="waiver">Proposal waiver</option>
+    <option value="both">Both</option>
+  </select>
+  <div id="piCategory">
+    <label for="requesterType">PI requester category</label>
+    <select id="requesterType">
+      <option value="standard">Developing researcher</option>
+      <option value="incoming_faculty">Incoming / visiting faculty</option>
+      <option value="emeritus">Emeritus / post-tenure / retired faculty</option>
+    </select>
+    <p class="hint">Choose the category that applies; each has a different checklist.</p>
+  </div>
+  <button id="reviewBtn" disabled>Review this draft</button>
+  <p id="status" role="status" aria-live="polite">Connecting to Outlook…</p>
+  <div id="results"></div>
+  <section id="insertArea" hidden aria-labelledby="insertHeading">
+    <h2 id="insertHeading">Lines to add</h2>
+    <p class="hint">Select the missing fields above. These prompts will be added at the top of your email. Replace the bracketed text with the actual information before sending.</p>
+    <pre id="preview"></pre>
+    <button id="insertBtn" disabled>Insert selected prompts</button>
+  </section>
+  <p class="footnote">This checks the draft text using MIT Parley. Attachment contents are not read. A complete checklist does not confer approval.</p>
+</body>
+</html>

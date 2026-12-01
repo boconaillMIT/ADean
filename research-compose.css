@@ -1,0 +1,24 @@
+:root { color-scheme: light dark; --ink:#1f2328; --muted:#5b6470; --paper:#fff; --wash:#f3f5f7; --line:#d6dbe1; --accent:#0f5c8c; --good:#137a3f; --warn:#8a5300; --bad:#a4262c; }
+@media (prefers-color-scheme:dark) { :root { --ink:#e6e9ec; --muted:#b0bac4; --paper:#1e2226; --wash:#262b30; --line:#49525c; --accent:#8acbf2; --good:#67d69a; --warn:#f2cf73; --bad:#ff929a; } }
+* { box-sizing:border-box; }
+body { margin:0; padding:16px; font:14px/1.5 "Segoe UI",system-ui,sans-serif; color:var(--ink); background:var(--paper); max-width:680px; }
+h1 { font-size:18px; margin:0 0 6px; } h2 { font-size:15px; margin:18px 0 6px; }
+.intro,.hint,.footnote { color:var(--muted); }
+.intro { margin:0 0 18px; } .hint { font-size:12px; margin:5px 0 12px; }
+label { display:block; font-weight:600; margin:12px 0 5px; }
+select { width:100%; padding:8px; border:1px solid var(--line); border-radius:4px; color:var(--ink); background:var(--wash); font:inherit; }
+button { font:inherit; padding:8px 12px; border:1px solid var(--accent); border-radius:4px; color:var(--paper); background:var(--accent); cursor:pointer; margin:14px 0 0; }
+button:disabled { opacity:.5; cursor:default; }
+button:focus-visible,select:focus-visible,input:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+#status { margin:14px 0; min-height:1.5em; } #status.error { color:var(--bad); }
+.verdict { border-left:3px solid var(--warn); background:var(--wash); padding:10px; color:var(--warn); font-weight:600; }
+.verdict.complete { color:var(--good); border-color:var(--good); }
+.missing { margin:0; padding:0; list-style:none; }
+.missing li { border-bottom:1px solid var(--line); padding:10px 0; }
+.missing label { display:flex; align-items:baseline; gap:8px; margin:0; }
+.missing input { flex-shrink:0; }
+.missing p { font-size:13px; margin:5px 0 0 25px; }
+.existing { color:var(--warn); }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; font:13px/1.6 "Segoe UI",system-ui,sans-serif; padding:12px; background:var(--wash); border:1px solid var(--line); border-radius:4px; }
+.footnote { font-size:12px; border-top:1px solid var(--line); padding-top:12px; margin-top:24px; }
+[hidden] { display:none !important; }

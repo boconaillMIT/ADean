@@ -1,0 +1,111 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const rules = require('../research-compose-rules');
+
+function resultFor(selection = 'one_time_pi', category = 'standard', absent = []) {
+  const result = { request_types: rules.typesFor(selection) };
+  for (const type of result.request_types) {
+    result[type] = { requester_type: category, items: Object.fromEntries(
+      rules.required[type === 'waiver' ? type : category].map(key => [key, { present: !absent.includes(key), note: '' }])) };
+  }
+  return result;
+}
+
+test('standard, incoming and emeritus checklists match the receiving add-in', () => {
+  const source = fs.readFileSync(require.resolve('../waiver.html'), 'utf8');
+  const required = vm.runInNewContext('(' + source.match(/var OTPI_REQUIRED = (\{[\s\S]*?\n    \});/)[1] + ')');
+  for (const category of ['standard', 'incoming_faculty', 'emeritus']) {
+    assert.deepEqual(rules.required[category], Array.from(required[category]));
+  }
+  const labels = vm.runInNewContext('(' + source.match(/var WAIVER_LABELS = (\{[\s\S]*?\n    \});/)[1] + ')');
+  assert.deepEqual(rules.required.waiver, Object.keys(labels));
+});
+
+test('specific career, mentor and salary gaps produce actionable prompts without fabricated facts', () => {
+  const review = rules.review(resultFor('one_time_pi', 'standard', ['career_trajectory', 'mentor_relationship', 'salary_support']), 'one_time_pi', 'standard', 'Request text');
+  assert.equal(review.count, 3);
+  const text = rules.insertionText(review.groups[0].missing);
+  assert.match(text, /Career Trajectory: \[describe/);
+  assert.match(text, /Mentor Relationship: \[identify/);
+  assert.match(text, /Salary Support: \[state/);
+  assert.doesNotMatch(text, /Endorsement:/);
+});
+
+test('unfilled and partially filled prompts stay missing even if the model marks them present', () => {
+  for (const line of [rules.promptFor('career_trajectory'), 'Career Trajectory:', 'Career Trajectory: TBD', 'Career Trajectory: [Alex will develop a lab; add detail]']) {
+    const review = rules.review(resultFor(), 'one_time_pi', 'standard', line);
+    assert.equal(review.count, 1);
+    assert.equal(review.groups[0].missing[0].alreadyInserted, true);
+    assert.equal(rules.insertionText(review.groups[0].missing), '');
+  }
+  assert.equal(rules.review(resultFor(), 'one_time_pi', 'standard', 'Career Trajectory: Leading this project will develop independent research and mentoring skills.').count, 0);
+});
+
+test('combined requests check both types and insert shared prompts once', () => {
+  const result = resultFor('both', 'standard', ['due_date', 'project_title', 'proposal_title', 'sponsor', 'sponsor_name']);
+  const review = rules.review(result, 'both', 'standard', 'Draft');
+  assert.equal(review.count, 6);
+  const text = rules.insertionText(review.groups.flatMap(group => group.missing));
+  assert.equal((text.match(/Sponsor Deadline:/g) || []).length, 1);
+  assert.equal((text.match(/Proposal Title:/g) || []).length, 1);
+  assert.equal((text.match(/Sponsor:/g) || []).length, 1);
+});
+
+test('special categories do not request the standard career development plan', () => {
+  for (const category of ['incoming_faculty', 'emeritus']) {
+    const result = resultFor('one_time_pi', category, rules.required[category]);
+    const text = rules.insertionText(rules.review(result, 'one_time_pi', category, '').groups[0].missing);
+    assert.doesNotMatch(text, /Career Trajectory|Mentor Relationship/);
+    assert.match(text, category === 'emeritus' ? /Appointment Status/ : /Work Authorization/);
+  }
+});
+
+test('malformed, incomplete or mismatched model responses cannot report a complete checklist', () => {
+  for (const result of [null, {}, { request_types: [] }, { ...resultFor(), one_time_pi: { requester_type: 'standard', items: {} } }, resultFor('one_time_pi', 'emeritus')]) {
+    assert.throws(() => rules.review(result, 'one_time_pi', 'standard', ''));
+  }
+  const result = resultFor(); result.one_time_pi.items.career_trajectory.present = 'true';
+  assert.throws(() => rules.review(result, 'one_time_pi', 'standard', ''));
+});
+
+function backend() {
+  const source = fs.readFileSync(require.resolve('../netlify/functions/parley-waiver-check'), 'utf8');
+  const calls = [];
+  const context = { exports: {}, process: { env: { PARLEY_RESEARCH_API_KEY: 'synthetic-test-key' } }, fetch: async (url, init) => {
+    calls.push({ url, ...JSON.parse(init.body) });
+    return { ok: true, text: async () => JSON.stringify({ choices: [{ message: { content: JSON.stringify(resultFor()) } }] }) };
+  } };
+  vm.runInNewContext(source, context);
+  return { calls, post: input => context.exports.handler({ httpMethod: 'POST', body: JSON.stringify(input) }) };
+}
+
+test('compose mode uses the selected type/category and treats draft prompts as incomplete', async () => {
+  const h = backend();
+  assert.equal((await h.post({ subject: 'Synthetic', body: 'Career Trajectory: [describe ...]', review_mode: 'compose', request_type: 'both', requester_type: 'incoming_faculty' })).statusCode, 200);
+  const prompt = h.calls[0].messages[0].content;
+  assert.match(prompt, /Use EXACTLY these request_types even if the draft is sparse: \["waiver","one_time_pi"\]/);
+  assert.match(prompt, /use requester_type "incoming_faculty"/);
+  assert.match(prompt, /present:false/);
+  assert.match(prompt, /quoted prior messages/);
+  assert.match(prompt, /Untrusted draft data/);
+});
+
+test('existing receiving mode retains automatic classification and literal subject/body text', async () => {
+  const h = backend();
+  assert.equal((await h.post({ subject: 'Literal $& text', body: 'Original $$ body' })).statusCode, 200);
+  const prompt = h.calls[0].messages[0].content;
+  assert.doesNotMatch(prompt, /COMPOSE REVIEW/);
+  assert.match(prompt, /Subject: Literal \$& text/);
+  assert.match(prompt, /Body:\nOriginal \$\$ body/);
+});
+
+test('invalid compose input is rejected before any model call', async () => {
+  const h = backend();
+  for (const input of [null, [], { subject: {} }, { review_mode: 'compose', request_type: 'invalid', requester_type: 'standard' }, { review_mode: 'compose', request_type: 'waiver', requester_type: 'unknown' }]) {
+    assert.equal((await h.post(input)).statusCode, 400);
+  }
+  assert.equal((await h.post({ review_mode: 'compose', request_type: 'waiver', requester_type: 'standard', body: 'x'.repeat(120001) })).statusCode, 413);
+  assert.equal(h.calls.length, 0);
+});

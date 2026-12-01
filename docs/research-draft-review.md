@@ -1,0 +1,23 @@
+# Research Draft Review
+
+Sender-facing Outlook compose add-in for proposal waiver and one-time PI/Co-PI status requests. Choose waiver, PI status, or both, and explicitly select the PI requester category. The pane reuses the existing Parley research checklist through `parley-waiver-check`, with compose-only instructions for missing placeholders and user-selected types. The existing read-mode add-in keeps its behavior and manifest.
+
+The review lists missing required items and previews labeled prompts such as:
+
+> Career Trajectory: [describe how leading this proposal supports the researcher’s career development and future research goals]
+
+Select the fields to insert, then choose **Insert selected prompts**. Outlook prepends the prompts without replacing the draft or selection. Complete the bracketed text and run the review again. Unfilled prompts remain missing and are not inserted twice. A combined request deduplicates shared prompts. A changed draft must be reviewed again before insertion. Attachment contents are not inspected; put relevant facts into the draft. This is a presence check, not policy approval, and does not write to Quickbase or send mail.
+
+## Sender icon
+
+The sender add-in uses a teal document-and-pencil icon (`icons/research-draft.svg`, with PNGs at 16, 32, 64, 80 and 128 pixels). SOE HQ Research Pre-Check retains its blue checkmark. Manifest version 1.0.1.0 points only the sender add-in to the new assets.
+
+## Publish and install
+
+Deploy `research-compose.html`, `research-compose.css`, `research-compose-rules.js`, `research-compose.js`, `research-review-manifest.xml`, `icons/research-draft-*` PNGs and the updated `netlify/functions/parley-waiver-check.js` to the existing ADean/waivercheck site. The function uses the existing server-side `PARLEY_RESEARCH_API_KEY`. Install `research-review-manifest.xml` as a custom Outlook add-in for each sender (or distribute through the institution’s add-in deployment process). The new add-in has its own ID and appears in the message compose window as **Review before sending**. The recipient’s Research Pre-Check installation remains separate.
+
+## Checks
+
+`node --test tests/research-compose.test.js tests/research-compose-ui.test.js`
+
+Tests use synthetic drafts and mocked Office/Parley calls. They cover checklist categories, placeholders, combined requests, incomplete model responses, insertion failures/retry, stale drafts, and preserving draft content. A live Outlook installation and end-to-end Parley review still need mailbox validation.
