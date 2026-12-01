@@ -133,3 +133,13 @@ test('insertion rechecks attachment text even when no input event fired', async 
   await h.insert(); assert.equal(h.inserts.length, 0);
   assert.match(h.elements.status.textContent, /attachment text was edited/);
 });
+
+test('sender preview and inserted text end with PI failure resources and do not duplicate them', async () => {
+  const h = harness(); await h.review();
+  assert.match(h.elements.preview.textContent, /Helpful resources:/);
+  assert.match(h.elements.preview.textContent, /18k6KYQePCa7umzT3RuIaufTxG6UFI13dtVshWh2gEBc/);
+  assert.doesNotMatch(h.elements.preview.textContent, /1_iOb2SexEwkKpoS-kzdJSWtwozI0RrCVgJFFqdNB60g/);
+  await h.insert(); await h.review();
+  assert.equal(h.elements.insertBtn.disabled, true);
+  assert.equal((h.body().match(/18k6KYQePCa7umzT3RuIaufTxG6UFI13dtVshWh2gEBc/g) || []).length, 1);
+});

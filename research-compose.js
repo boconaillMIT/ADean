@@ -42,9 +42,12 @@
     return choices.filter(choice => choice.checkbox.checked && !choice.checkbox.disabled).map(choice => choice.field);
   }
   function updatePreview() {
-    const text = rules.insertionText(selectedPrompts());
+    const text = insertionText();
     el('preview').textContent = text || 'No new prompts selected.';
     el('insertBtn').disabled = busy || !snapshot || !text;
+  }
+  function insertionText() {
+    return rules.insertionText(selectedPrompts(), snapshot ? snapshot.failedTypes : [], snapshot ? snapshot.body : '');
   }
   function paragraph(text, className) {
     const p = document.createElement('p'); p.textContent = text;
@@ -111,7 +114,7 @@
       if (current.subject !== draft.subject || current.body !== draft.body || el('attachmentText').value !== attachmentText) {
         throw new Error('The draft or attachment text changed during the check. Review again to check the latest text.');
       }
-      snapshot = { ...draft, ...selected, attachmentText };
+      snapshot = { ...draft, ...selected, attachmentText, failedTypes: review.groups.filter(group => group.missing.length).map(group => group.type) };
       render(review);
       status(review.count ? 'Review complete. Add the selected prompts or complete the missing information in your own words.' : 'Review complete. Check the details before sending.');
     } catch (error) {
@@ -122,7 +125,7 @@
 
   async function insertPrompts() {
     if (busy || !snapshot) return;
-    const text = rules.insertionText(selectedPrompts());
+    const text = insertionText();
     if (!text) return;
     const reviewed = snapshot;
     setBusy(true); status('Checking the draft before inserting…');

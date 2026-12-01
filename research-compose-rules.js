@@ -1,15 +1,15 @@
 (function (root, factory) {
-  const rules = factory();
+  const rules = factory(typeof module === 'object' && module.exports ? require('./research-request-resources') : root.ResearchRequestResources);
   if (typeof module === 'object' && module.exports) module.exports = rules;
   else root.ResearchDraftRules = rules;
-})(typeof globalThis === 'object' ? globalThis : this, function () {
+})(typeof globalThis === 'object' ? globalThis : this, function (resources) {
   'use strict';
   // Keep these presence checks aligned with waiver.html and parley-waiver-check.js.
   const required = {
     waiver: ['principal_investigator', 'project_title', 'sponsor_name', 'dlc', 'due_date', 'ras_contact', 'late_reason'],
-    standard: ['researcher_name', 'endorsement', 'reason_needed', 'career_trajectory', 'mentor_relationship', 'proposal_title', 'sponsor', 'budget', 'salary_support', 'due_date', 'oversight_individual', 'research_landscape'],
-    incoming_faculty: ['researcher_name', 'proposal_title', 'sponsor', 'due_date', 'visiting_appointment', 'work_authorization'],
-    emeritus: ['researcher_name', 'proposal_title', 'sponsor', 'due_date', 'emeritus_confirmation']
+    standard: ['researcher_name', 'researcher_kerberos', 'endorsement', 'reason_needed', 'career_trajectory', 'mentor_relationship', 'proposal_title', 'sponsor', 'budget', 'salary_support', 'due_date', 'oversight_individual', 'research_landscape'],
+    incoming_faculty: ['researcher_name', 'researcher_kerberos', 'proposal_title', 'sponsor', 'due_date', 'visiting_appointment', 'work_authorization'],
+    emeritus: ['researcher_name', 'researcher_kerberos', 'proposal_title', 'sponsor', 'due_date', 'emeritus_confirmation']
   };
   const fields = {
     principal_investigator: ['Principal Investigator', 'enter the PI’s full name'],
@@ -20,6 +20,7 @@
     ras_contact: ['RAS Contact', 'name the RAS-side proposal reviewer; this is distinct from the departmental research administrator'],
     late_reason: ['Reason for Waiver', 'explain why the proposal will arrive after the RAS five-business-day review deadline'],
     researcher_name: ['Researcher Name', 'enter the proposed PI/Co-PI’s full name'],
+    researcher_kerberos: ['Researcher Kerberos', 'enter the proposed PI/Co-PI’s MIT Kerberos username, not the sender’s or mentor’s'],
     endorsement: ['Department / Lab Head Endorsement', 'describe the endorsement and identify the endorsing head; obtain confirmation if still pending'],
     reason_needed: ['Reason PI Status Is Needed', 'explain why this researcher needs one-time PI/Co-PI status for this proposal'],
     career_trajectory: ['Career Trajectory', 'describe how leading this proposal supports the researcher’s career development and future research goals'],
@@ -78,9 +79,11 @@
     return { groups, count: groups.reduce((sum, group) => sum + group.missing.length, 0) };
   }
 
-  function insertionText(items) {
+  function insertionText(items, failedTypes = [], existingBody = '') {
     // A combined request may share Sponsor, Proposal Title and Sponsor Deadline.
     const lines = [...new Set(items.filter(item => !item.alreadyInserted).map(item => item.prompt))];
+    const footer = resources.text(failedTypes, existingBody);
+    if (footer) lines.push(footer);
     return lines.length ? lines.join('\n\n') + '\n\n' : '';
   }
 

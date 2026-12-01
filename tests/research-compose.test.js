@@ -70,12 +70,12 @@ test('malformed, incomplete or mismatched model responses cannot report a comple
   assert.throws(() => rules.review(result, 'one_time_pi', 'standard', ''));
 });
 
-function backend() {
+function backend(response = resultFor()) {
   const source = fs.readFileSync(require.resolve('../netlify/functions/parley-waiver-check'), 'utf8');
   const calls = [];
   const context = { exports: {}, process: { env: { PARLEY_RESEARCH_API_KEY: 'synthetic-test-key' } }, fetch: async (url, init) => {
     calls.push({ url, ...JSON.parse(init.body) });
-    return { ok: true, text: async () => JSON.stringify({ choices: [{ message: { content: JSON.stringify(resultFor()) } }] }) };
+    return { ok: true, text: async () => JSON.stringify({ choices: [{ message: { content: JSON.stringify(response) } }] }) };
   } };
   vm.runInNewContext(source, context);
   return { calls, post: input => context.exports.handler({ httpMethod: 'POST', body: JSON.stringify(input) }) };
@@ -126,4 +126,55 @@ test('invalid and oversized pasted attachment text is rejected without a model c
   assert.equal((await h.post({ ...request, attachment_text: {} })).statusCode, 400);
   assert.equal((await h.post({ ...request, body: 'x'.repeat(10000), attachment_text: 'x'.repeat(110001) })).statusCode, 413);
   assert.equal(h.calls.length, 0);
+});
+
+test('Kerberos is required for every PI category and produces a targeted prompt', () => {
+  for (const category of ['standard', 'incoming_faculty', 'emeritus']) {
+    const review = rules.review(resultFor('one_time_pi', category, ['researcher_kerberos']), 'one_time_pi', category, 'Researcher: Alex Example');
+    assert.equal(review.count, 1);
+    assert.match(rules.insertionText(review.groups[0].missing), /Researcher Kerberos: \[enter the proposed PI\/Co-PI’s MIT Kerberos username/);
+  }
+});
+
+test('incomplete PI, waiver and combined checks receive exactly their own failure resources', () => {
+  const resources = require('../research-request-resources');
+  for (const types of [['one_time_pi'], ['waiver'], ['waiver', 'one_time_pi']]) {
+    const text = rules.insertionText([{ prompt: 'Researcher Kerberos: [enter username]', alreadyInserted: false }], types);
+    const links = resources.forTypes(types);
+    assert.equal((text.match(/https:\/\/docs.google.com/g) || []).length, links.length);
+    assert(text.indexOf('Helpful resources:') > text.indexOf('Researcher Kerberos:'));
+    for (const link of links) assert(text.includes(link.url));
+    assert.equal(resources.forTypes(types, text).length, 0);
+    assert.equal(rules.insertionText([], types, text), '');
+  }
+  assert.equal(rules.insertionText([], []), '');
+});
+
+test('combined requests link only to the type that failed', () => {
+  const review = rules.review(resultFor('both', 'standard', ['researcher_kerberos']), 'both', 'standard', 'Draft');
+  const text = rules.insertionText(review.groups.flatMap(g => g.missing), review.groups.filter(g => g.missing.length).map(g => g.type));
+  assert.match(text, /18k6KYQePCa7umzT3RuIaufTxG6UFI13dtVshWh2gEBc/);
+  assert.doesNotMatch(text, /1_iOb2SexEwkKpoS-kzdJSWtwozI0RrCVgJFFqdNB60g/);
+});
+
+test('backend rejects blank, omitted or placeholder Kerberos even if other fields are complete', async () => {
+  for (const value of ['', 'TBD', '[username]', 'not an account']) {
+    const response = resultFor(); response.one_time_pi.items.researcher_kerberos = { present: true, value };
+    const h = backend(response);
+    const output = JSON.parse((await h.post({ body: 'Synthetic request' })).body).result.one_time_pi;
+    assert.equal(output.items.researcher_kerberos.present, false);
+    assert.equal(output.facts.kerberos, '');
+  }
+  const response = resultFor(); delete response.one_time_pi.items.researcher_kerberos;
+  const output = JSON.parse((await backend(response).post({ body: 'Synthetic request' })).body).result;
+  assert.equal(output.one_time_pi.items.researcher_kerberos.present, false);
+});
+
+test('backend returns explicitly extracted Kerberos and instructs against confusing identities', async () => {
+  const response = resultFor(); response.one_time_pi.items.researcher_kerberos = { present: true, value: ' Example ' };
+  const h = backend(response);
+  const output = JSON.parse((await h.post({ body: 'Researcher: Alex Example; Researcher Kerberos: example' })).body).result;
+  assert.equal(output.one_time_pi.items.researcher_kerberos.value, 'example');
+  assert.equal(output.one_time_pi.facts.kerberos, 'example');
+  assert.match(h.calls[0].messages[0].content, /Do not use the sender's or mentor's username/);
 });

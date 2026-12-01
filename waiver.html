@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Research Pre-Check</title>
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script src="research-request-resources.js"></script>
   <style>
     :root {
       --fg:#1a1a1a; --muted:#666; --ok:#137a3f; --bad:#b3261e; --warn:#8a6d00;
@@ -82,7 +83,7 @@
       dlc:"DLC", due_date:"Due date", ras_contact:"RAS contact", late_reason:"Reason late"
     };
     var OTPI_LABELS = {
-      researcher_name:"Researcher's name", endorsement:"Dept/Lab Head endorsement",
+      researcher_name:"Researcher's name", researcher_kerberos:"Researcher's Kerberos", endorsement:"Dept/Lab Head endorsement",
       reason_needed:"Reason PI status needed", career_trajectory:"Career trajectory",
       mentoring_plan:"Mentoring plan", prior_history:"Prior PI-status history", mentor_relationship:"Mentor/mentee relationship established",
       proposal_title:"Proposal title", sponsor:"Sponsor", budget:"Budget (effort & scope)",
@@ -95,9 +96,9 @@
     };
     // Required elements per requester type. Abstract is optional for standard (shown, never required).
     var OTPI_REQUIRED = {
-      standard: ["researcher_name","endorsement","reason_needed","career_trajectory","mentor_relationship","proposal_title","sponsor","budget","salary_support","due_date","oversight_individual","research_landscape"],
-      incoming_faculty: ["researcher_name","proposal_title","sponsor","due_date","visiting_appointment","work_authorization"],
-      emeritus: ["researcher_name","proposal_title","sponsor","due_date","emeritus_confirmation"]
+      standard: ["researcher_name","researcher_kerberos","endorsement","reason_needed","career_trajectory","mentor_relationship","proposal_title","sponsor","budget","salary_support","due_date","oversight_individual","research_landscape"],
+      incoming_faculty: ["researcher_name","researcher_kerberos","proposal_title","sponsor","due_date","visiting_appointment","work_authorization"],
+      emeritus: ["researcher_name","researcher_kerberos","proposal_title","sponsor","due_date","emeritus_confirmation"]
     };
     var OTPI_TYPE_LABEL = {
       standard: "Standard (developing researcher)",
@@ -432,7 +433,7 @@
         "<p>Review the fields below, then save without drafting an email. Approval is your choice; requester type and department endorsement do not automatically approve a request.</p>" +
         "<p class='reminder'>* Required. Enter multiple-choice values exactly as listed in QuickBase.</p>" +
         "<form id='piSaveForm'>" +
-        input("piKerberos", "Researcher Kerberos (MIT username, e.g. jsmith)", "", "text", true, " autocomplete='off' autocapitalize='none' spellcheck='false' placeholder='e.g. jsmith'") +
+        input("piKerberos", "Researcher Kerberos (MIT username, e.g. jsmith)", f.kerberos || "", "text", true, " autocomplete='off' autocapitalize='none' spellcheck='false' placeholder='e.g. jsmith'") +
         "<button id='checkOtpiHistoryBtn' type='button' class='secondary'>Check prior PI-status history</button>" +
         "<div id='otpiHistoryResult'></div>" +
         input("piResearcher", "PI status requested for (Last, First; QuickBase choice)", f.proposed_pi || "", "text", true) +
@@ -673,7 +674,8 @@
         .map(function (k) { return "<li>" + (WAIVER_LABELS[k]||k) + "</li>"; }).join("");
       if (!missing) missing = "<li>(nothing flagged - check manually)</li>";
       var html = "Hi,<br><br>Thank you for your proposal waiver request. Before RAS can review it, the following required information appears to be missing:<br><ul>" +
-        missing + "</ul>For reference, a complete waiver request includes the PI name, project title, sponsor, DLC, the actual proposal due date, a RAS contact, and the reason the proposal is late. Please reply with the missing details and we'll proceed.<br><br>Best,";
+        missing + "</ul>For reference, a complete waiver request includes the PI name, project title, sponsor, DLC, the actual proposal due date, a RAS contact, and the reason the proposal is late. Please reply with the missing details and we'll proceed.<br><br>" +
+        ResearchRequestResources.html(["waiver"]) + "<br>Best,";
       showReplyPreview(html);
     }
 
@@ -688,7 +690,8 @@
       }
       var missing = miss.map(function (k) { return "<li>" + (OTPI_LABELS[k]||k) + "</li>"; }).join("");
       var html = "Hi,<br><br>Thank you for your one-time PI/Co-PI status request. Before it can go for School review, the following required elements appear to be missing or incomplete:<br><ul>" +
-        missing + "</ul>Please revise and resubmit with these included. Note that School review can take one to two weeks once a complete request is received.<br><br>Best,";
+        missing + "</ul>Please revise and resubmit with these included. Note that School review can take one to two weeks once a complete request is received.<br><br>" +
+        ResearchRequestResources.html(["one_time_pi"]) + "<br>Best,";
       showReplyPreview(html);
     }
 

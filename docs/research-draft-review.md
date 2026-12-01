@@ -1,6 +1,10 @@
 # Research Draft Review
 
-Sender-facing Outlook compose add-in for proposal waiver and one-time PI/Co-PI status requests. Choose waiver, PI status, or both, and explicitly select the PI requester category. The pane reuses the existing Parley research checklist through `parley-waiver-check`, with compose-only instructions for missing placeholders and user-selected types. The existing read-mode add-in keeps its behavior and manifest.
+Sender-facing Outlook compose add-in for proposal waiver and one-time PI/Co-PI status requests. Choose waiver, PI status, or both, and explicitly select the PI requester category. The pane reuses the existing Parley research checklist through `parley-waiver-check`, with compose-only instructions for missing placeholders and user-selected types. The existing read-mode manifest is unchanged.
+
+The proposed researcher's Kerberos username is required for every PI requester category in both sender and HQ review. The model may extract it only from an explicitly identified username or the researcher's own MIT email address, never from a sender/mentor signature or by guessing from the name. Missing or placeholder usernames fail the checklist. The extracted username prefills HQ's editable Kerberos save field; account existence is not checked against a directory.
+
+Incomplete requests include the user-supplied resources at the bottom of the missing-information text: PI guidance plus PI template for failed PI checks, and the waiver template for failed waiver checks. Combined requests include only the references for the types that failed. Sender insertion suppresses links already in the draft. HQ's missing-information reply previews contain the same links. Successful checks add no failure resources. `research-request-resources.js` supplies the shared URLs and must be deployed with both pages.
 
 The review lists missing required items and previews labeled prompts such as:
 

@@ -32,13 +32,14 @@ For ONE_TIME_PI, FIRST infer requester_type from context (there is NO explicit f
 requester_type MUST be exactly one of these three literal strings: "standard", "incoming_faculty", or "emeritus". Post-tenure, retired, and post-retirement faculty ALL map to "emeritus" - do NOT invent a "post_tenure" or other value. Report requester_type and requester_type_basis (a short phrase naming the cue, or "no special cues; treated as standard").
 
 Then report presence {present, note} for the elements relevant to the inferred type:
-  - standard: researcher_name, endorsement, reason_needed, career_trajectory, mentor_relationship (evidence that a mentor/mentee relationship exists - an identified mentor/advisor for the researcher; the FULL mentoring plan is NOT required at submission, only that the relationship is established), proposal_title, sponsor, budget, salary_support, due_date, abstract (OPTIONAL), oversight_individual, research_landscape.
-  - incoming_faculty: researcher_name, proposal_title, sponsor, due_date, visiting_appointment (confirmation of the incoming/visiting appointment), work_authorization (confirmation of work authorization).
-  - emeritus: researcher_name, proposal_title, sponsor, due_date, emeritus_confirmation (confirmation of emeritus, retired, or post-tenure status - the stated appointment status counts as this confirmation).
+  - standard: researcher_name, researcher_kerberos, endorsement, reason_needed, career_trajectory, mentor_relationship (evidence that a mentor/mentee relationship exists - an identified mentor/advisor for the researcher; the FULL mentoring plan is NOT required at submission, only that the relationship is established), proposal_title, sponsor, budget, salary_support, due_date, abstract (OPTIONAL), oversight_individual, research_landscape.
+  - incoming_faculty: researcher_name, researcher_kerberos, proposal_title, sponsor, due_date, visiting_appointment (confirmation of the incoming/visiting appointment), work_authorization (confirmation of work authorization).
+  - emeritus: researcher_name, researcher_kerberos, proposal_title, sponsor, due_date, emeritus_confirmation (confirmation of emeritus, retired, or post-tenure status - the stated appointment status counts as this confirmation).
+For EVERY one_time_pi requester type, researcher_kerberos is required. Return {present, value, note} for it. The value must be the proposed researcher's explicitly stated MIT Kerberos username, or the local part of an @mit.edu address explicitly identified as belonging to that researcher. Do not use the sender's or mentor's username, infer a username from a name, or treat an unlabeled signature address as the researcher's. Missing, blank, bracketed, TBD, TODO or ambiguous usernames are present:false with value:"". Store the same username in facts.kerberos; never invent one. This checks the supplied identifier, not whether the account exists in MIT's directory.
 Do NOT compute completeness - the application does that.
 
 Extract these facts (stated only; null/empty if not stated; NEVER guess):
-  proposed_pi, dlc, sponsor, proposal_title, working_with_pi, proposal_period,
+  proposed_pi, kerberos (the proposed researcher's username, as specified above), dlc, sponsor, proposal_title, working_with_pi, proposal_period,
   salary_support (the salary support the proposed PI/Co-PI would receive from THIS proposal, e.g. "3 months per year" or "2 summer months"; this is NOT the total budget or the amount to MIT; "" if not stated),
   effort_percent (the proposed PI's effort as a NUMBER, ONLY if a percentage or person-months figure is EXPLICITLY stated in the request or budget; do NOT infer or estimate it from the award mechanism or from general knowledge - if the budget gives only dollars and no effort figure, effort_percent MUST be null), prior_requests (NUMBER or null), prior_awarded (NUMBER or null),
   proposal_start_date (the proposal's project start date, normalized to YYYY-MM-DD if determinable, else ""),
@@ -76,12 +77,13 @@ Return ONLY valid JSON, no preamble:
     "requester_type": "standard",
     "requester_type_basis": "",
     "items": {
-      "researcher_name": {"present": true, "note": ""}
+      "researcher_name": {"present": true, "note": ""},
+      "researcher_kerberos": {"present": false, "value": "", "note": ""}
       // ... plus the other elements relevant to the inferred type, each {"present": bool, "note": ""};
       // for "standard" include abstract too (optional)
     },
     "facts": {
-      "proposed_pi": "", "dlc": "", "sponsor": "", "proposal_title": "", "working_with_pi": "",
+      "proposed_pi": "", "kerberos": "", "dlc": "", "sponsor": "", "proposal_title": "", "working_with_pi": "",
       "proposal_period": "", "salary_support": "",
       "effort_percent": null, "prior_requests": null, "prior_awarded": null,
       "proposal_start_date": "", "faculty_start_date": "",
@@ -184,6 +186,17 @@ Presence checking only. Never invent names, dates, endorsements, career plans or
 
     let parsed = null;
     try { parsed = JSON.parse(content); } catch { /* raw returned for inspection */ }
+    if (parsed && parsed.one_time_pi) {
+      const pi = parsed.one_time_pi;
+      pi.items = pi.items || {};
+      pi.facts = pi.facts || {};
+      const check = pi.items.researcher_kerberos || {};
+      const username = String(check.value || pi.facts.kerberos || "").trim().toLowerCase();
+      const valid = check.present === true && /^[a-z0-9_-]+$/.test(username) && !["tbd", "todo", "unknown", "pending"].includes(username);
+      pi.items.researcher_kerberos = { present: valid, value: valid ? username : "",
+        note: valid ? "" : "Provide the proposed researcher's MIT Kerberos username, not the sender's or mentor's." };
+      pi.facts.kerberos = valid ? username : "";
+    }
 
     return {
       statusCode: 200,
