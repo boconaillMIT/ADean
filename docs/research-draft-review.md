@@ -6,7 +6,9 @@ The review lists missing required items and previews labeled prompts such as:
 
 > Career Trajectory: [describe how leading this proposal supports the researcher’s career development and future research goals]
 
-Select the fields to insert, then choose **Insert selected prompts**. Outlook prepends the prompts without replacing the draft or selection. Complete the bracketed text and run the review again. Unfilled prompts remain missing and are not inserted twice. A combined request deduplicates shared prompts. A changed draft must be reviewed again before insertion. Attachment contents are not inspected; put relevant facts into the draft. This is a presence check, not policy approval, and does not write to Quickbase or send mail.
+Use **Paste attachment text (optional)** to supply relevant text copied from a PDF, Word document, or other attachment. The review considers both the draft and the pasted evidence. Files attached to the email are not opened automatically. Pasting here does not attach a file or insert its contents into the draft. Pasted text stays available for subsequent reviews while the pane remains open. The combined draft and pasted text limit is 120,000 characters.
+
+Select the fields to insert, then choose **Insert selected prompts**. Outlook prepends the prompts without replacing the draft or selection. Complete the bracketed text and run the review again. Unfilled prompts remain missing and are not inserted twice. A combined request deduplicates shared prompts. Changing the draft or pasted attachment text requires a fresh review before inserting prompts. This is a presence check, not policy approval, and does not write to Quickbase or send mail.
 
 ## Sender icon
 

@@ -70,7 +70,7 @@ test('changed drafts cannot receive stale prompts', async () => {
 test('editing during a model call discards the old review', async () => {
   const h = harness(); h.duringFetch(() => h.changeBody('New draft while review was running'));
   await h.review(); assert.equal(h.elements.insertBtn.disabled, true);
-  assert.match(h.elements.status.textContent, /draft changed during the check/);
+  assert.match(h.elements.status.textContent, /draft or attachment text changed during the check/);
 });
 
 test('failed insertion leaves the draft intact and allows retry', async () => {
@@ -99,4 +99,37 @@ test('switching the active Outlook item prevents inserting into another message'
   const h = harness(); await h.review(); h.context.Office.context.mailbox.item = {};
   await h.insert(); assert.equal(h.inserts.length, 0);
   assert.match(h.elements.status.textContent, /open draft changed/);
+});
+
+test('pasted attachment text is included separately without changing the email body', async () => {
+  const h = harness(), original = h.body();
+  h.elements.attachmentText.value = 'Career Trajectory: Leading this project will develop independent research skills.';
+  await h.review();
+  assert.equal(h.calls[0].body.attachment_text, h.elements.attachmentText.value);
+  assert.equal(h.calls[0].body.body, original);
+  assert.equal(h.body(), original);
+  await h.insert();
+  assert(h.body().endsWith(original));
+  assert(!h.body().includes('Leading this project will develop independent research skills.'));
+  assert.match(h.elements.attachmentText.value, /Career Trajectory/);
+});
+
+test('editing pasted text invalidates the previous review immediately', async () => {
+  const h = harness(); await h.review();
+  h.elements.attachmentText.value = 'Updated document'; h.elements.attachmentText.trigger('input');
+  assert.equal(h.elements.insertBtn.disabled, true);
+  await h.insert(); assert.equal(h.inserts.length, 0);
+});
+
+test('editing attachment text during the model call discards the stale review', async () => {
+  const h = harness(); h.elements.attachmentText.value = 'Original attachment';
+  h.duringFetch(() => { h.elements.attachmentText.value = 'Updated attachment'; });
+  await h.review(); assert.equal(h.elements.insertBtn.disabled, true);
+  assert.match(h.elements.status.textContent, /attachment text changed during the check/);
+});
+
+test('insertion rechecks attachment text even when no input event fired', async () => {
+  const h = harness(); await h.review(); h.elements.attachmentText.value = 'Updated attachment';
+  await h.insert(); assert.equal(h.inserts.length, 0);
+  assert.match(h.elements.status.textContent, /attachment text was edited/);
 });

@@ -54,7 +54,7 @@
   function render(review) {
     const verdict = paragraph(review.count
       ? review.count + ' missing or incomplete checklist ' + (review.count === 1 ? 'item' : 'items')
-      : 'All checklist items appear present in the draft.');
+      : 'All checklist items appear present in the supplied text.');
     verdict.className = 'verdict' + (review.count ? '' : ' complete');
     el('results').appendChild(verdict);
     for (const group of review.groups) {
@@ -88,10 +88,11 @@
     if (busy) return;
     invalidate(); setBusy(true); status('Reading the current draft…');
     const selected = selection();
+    const attachmentText = el('attachmentText').value;
     try {
       const draft = await readDraft();
-      if (!draft.subject.trim() && !draft.body.trim()) {
-        throw new Error('Write a subject or some request text, then review the draft.');
+      if (!draft.subject.trim() && !draft.body.trim() && !attachmentText.trim()) {
+        throw new Error('Write some request text or paste attachment text, then review again.');
       }
       status('Checking the draft with MIT Parley…');
       const controller = new AbortController();
@@ -100,17 +101,17 @@
       try {
         response = await fetch('/.netlify/functions/parley-waiver-check', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-          body: JSON.stringify({ ...draft, review_mode: 'compose', request_type: selected.requestType, requester_type: selected.requesterType })
+          body: JSON.stringify({ ...draft, attachment_text: attachmentText, review_mode: 'compose', request_type: selected.requestType, requester_type: selected.requesterType })
         });
         data = await response.json();
       } finally { clearTimeout(timeout); }
       if (!response.ok) throw new Error(data.error || 'The review service could not complete the check.');
       const review = rules.review(data.result, selected.requestType, selected.requesterType, draft.body);
       const current = await readDraft();
-      if (current.subject !== draft.subject || current.body !== draft.body) {
-        throw new Error('The draft changed during the check. Review again to check the latest text.');
+      if (current.subject !== draft.subject || current.body !== draft.body || el('attachmentText').value !== attachmentText) {
+        throw new Error('The draft or attachment text changed during the check. Review again to check the latest text.');
       }
-      snapshot = { ...draft, ...selected };
+      snapshot = { ...draft, ...selected, attachmentText };
       render(review);
       status(review.count ? 'Review complete. Add the selected prompts or complete the missing information in your own words.' : 'Review complete. Check the details before sending.');
     } catch (error) {
@@ -123,12 +124,13 @@
     if (busy || !snapshot) return;
     const text = rules.insertionText(selectedPrompts());
     if (!text) return;
+    const reviewed = snapshot;
     setBusy(true); status('Checking the draft before inserting…');
     try {
       const current = await readDraft();
-      if (current.subject !== snapshot.subject || current.body !== snapshot.body) {
+      if (current.subject !== reviewed.subject || current.body !== reviewed.body || el('attachmentText').value !== reviewed.attachmentText) {
         invalidate();
-        throw new Error('The draft has changed since the review. Review again before inserting prompts.');
+        throw new Error('The draft has changed or attachment text was edited since the review. Review again before inserting prompts.');
       }
       // Prepend adds content without replacing a selection, signature, or existing draft text.
       await officeCall(cb => item.body.prependAsync(text, { coercionType: Office.CoercionType.Text }, cb));
@@ -140,6 +142,10 @@
 
   el('reviewBtn').addEventListener('click', runReview);
   el('insertBtn').addEventListener('click', insertPrompts);
+  el('attachmentText').addEventListener('input', () => {
+    invalidate();
+    status('Attachment text changed. Review again to include the latest text.');
+  });
   for (const id of ['requestType', 'requesterType']) el(id).addEventListener('change', () => {
     invalidate();
     el('piCategory').hidden = el('requestType').value === 'waiver';

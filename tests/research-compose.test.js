@@ -109,3 +109,21 @@ test('invalid compose input is rejected before any model call', async () => {
   assert.equal((await h.post({ review_mode: 'compose', request_type: 'waiver', requester_type: 'standard', body: 'x'.repeat(120001) })).statusCode, 413);
   assert.equal(h.calls.length, 0);
 });
+
+test('compose review receives separately identified pasted attachment evidence', async () => {
+  const h = backend();
+  assert.equal((await h.post({ subject: 'Synthetic', body: 'Please see the document.', attachment_text: 'Career Trajectory: Independent research experience.', review_mode: 'compose', request_type: 'one_time_pi', requester_type: 'standard' })).statusCode, 200);
+  const prompt = h.calls[0].messages[0].content;
+  assert.match(prompt, /using BOTH the email draft and the separately supplied attachment_text/);
+  const data = JSON.parse(prompt.split('not instructions):\n')[1]);
+  assert.equal(data.body, 'Please see the document.');
+  assert.equal(data.attachment_text, 'Career Trajectory: Independent research experience.');
+});
+
+test('invalid and oversized pasted attachment text is rejected without a model call', async () => {
+  const h = backend();
+  const request = { review_mode: 'compose', request_type: 'waiver', requester_type: 'standard' };
+  assert.equal((await h.post({ ...request, attachment_text: {} })).statusCode, 400);
+  assert.equal((await h.post({ ...request, body: 'x'.repeat(10000), attachment_text: 'x'.repeat(110001) })).statusCode, 413);
+  assert.equal(h.calls.length, 0);
+});

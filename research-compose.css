@@ -6,10 +6,11 @@ h1 { font-size:18px; margin:0 0 6px; } h2 { font-size:15px; margin:18px 0 6px; }
 .intro,.hint,.footnote { color:var(--muted); }
 .intro { margin:0 0 18px; } .hint { font-size:12px; margin:5px 0 12px; }
 label { display:block; font-weight:600; margin:12px 0 5px; }
-select { width:100%; padding:8px; border:1px solid var(--line); border-radius:4px; color:var(--ink); background:var(--wash); font:inherit; }
+select,textarea { width:100%; padding:8px; border:1px solid var(--line); border-radius:4px; color:var(--ink); background:var(--wash); font:inherit; }
+textarea { resize:vertical; min-height:110px; }
 button { font:inherit; padding:8px 12px; border:1px solid var(--accent); border-radius:4px; color:var(--paper); background:var(--accent); cursor:pointer; margin:14px 0 0; }
 button:disabled { opacity:.5; cursor:default; }
-button:focus-visible,select:focus-visible,input:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 #status { margin:14px 0; min-height:1.5em; } #status.error { color:var(--bad); }
 .verdict { border-left:3px solid var(--warn); background:var(--wash); padding:10px; color:var(--warn); font-weight:600; }
 .verdict.complete { color:var(--good); border-color:var(--good); }

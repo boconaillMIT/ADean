@@ -27,6 +27,9 @@
     </select>
     <p class="hint">Choose the category that applies; each has a different checklist.</p>
   </div>
+  <label for="attachmentText">Paste attachment text (optional)</label>
+  <textarea id="attachmentText" rows="6" aria-describedby="attachmentHint" placeholder="Copy and paste the relevant text from your PDF, Word document, or other attachment here."></textarea>
+  <p id="attachmentHint" class="hint">This text is reviewed alongside your draft. Files attached to the email are not read automatically. Pasting here does not attach a file or add its contents to the email.</p>
   <button id="reviewBtn" disabled>Review this draft</button>
   <p id="status" role="status" aria-live="polite">Connecting to Outlook…</p>
   <div id="results"></div>
@@ -36,6 +39,6 @@
     <pre id="preview"></pre>
     <button id="insertBtn" disabled>Insert selected prompts</button>
   </section>
-  <p class="footnote">This checks the draft text using MIT Parley. Attachment contents are not read. A complete checklist does not confer approval.</p>
+  <p class="footnote">This checks the draft and pasted attachment text using MIT Parley. A complete checklist does not confer approval.</p>
 </body>
 </html>
