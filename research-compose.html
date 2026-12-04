@@ -13,12 +13,13 @@
 <body>
   <h1>Review before sending</h1>
   <p class="intro">Check a proposal waiver or one-time PI-status request for missing information, then add prompts to complete your draft.</p>
-  <label for="requestType">What are you requesting?</label>
+  <label for="requestType">Request type</label>
   <select id="requestType">
+    <option value="auto">Detect from the email</option>
     <option value="one_time_pi">One-time PI / Co-PI status</option>
     <option value="waiver">Proposal waiver</option>
-    <option value="both">Both</option>
   </select>
+  <p class="hint">We’ll infer the request type. You can choose it yourself if needed. Send PI-status and waiver requests in separate emails.</p>
   <div id="piCategory">
     <label for="requesterType">PI requester category</label>
     <select id="requesterType">
@@ -28,6 +29,12 @@
     </select>
     <p class="hint">Choose the category that applies; each has a different checklist.</p>
   </div>
+  <details>
+    <summary>Cc and department-head endorsement</summary>
+    <p id="ccSummary" class="hint">The review checks your email’s actual Cc recipients.</p>
+    <label class="check"><input type="checkbox" id="headCcConfirmed"> The department / lab head is one of the Cc recipients</label>
+    <p class="hint">Being copied is sufficient for this endorsement check. Confirm here if their role isn’t clear from the draft. A waiver’s PI must also be on Cc.</p>
+  </details>
   <label for="attachmentText">Paste attachment text (optional)</label>
   <textarea id="attachmentText" rows="6" aria-describedby="attachmentHint" placeholder="Copy and paste the relevant text from your PDF, Word document, or other attachment here."></textarea>
   <p id="attachmentHint" class="hint">This text is reviewed alongside your draft. Files attached to the email are not read automatically. Pasting here does not attach a file or add its contents to the email.</p>

@@ -7,7 +7,7 @@ const source = fs.readFileSync(require.resolve('../research-compose.js'), 'utf8'
 
 function harness() {
   const elements = {}, calls = [], inserts = [];
-  let subject = 'PI-status request', body = 'Synthetic current request\n\nOriginal signature', ready, insertFailure = false, onFetch;
+  let subject = 'PI-status request', body = 'Synthetic current request\n\nOriginal signature', ready, insertFailure = false, onFetch, cc = [], detectedType = 'one_time_pi', ccFailure = false;
   class Element {
     constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.disabled = false; this.hidden = false; this.value = ''; }
     set textContent(value) { this.text = value; this.children = []; }
@@ -19,7 +19,7 @@ function harness() {
   }
   function get(id) { return elements[id] ||= new Element('div'); }
   get('requestType').value = 'one_time_pi'; get('requesterType').value = 'standard';
-  const item = { subject: { getAsync: cb => cb({ status: 'ok', value: subject }) }, body: {
+  const item = { subject: { getAsync: cb => cb({ status: 'ok', value: subject }) }, cc: { getAsync: cb => cb(ccFailure ? { status: 'failed', error: { message: 'Cc unavailable' } } : { status: 'ok', value: cc }) }, body: {
     getAsync: (format, cb) => cb({ status: 'ok', value: body }),
     prependAsync: (text, options, cb) => {
       if (insertFailure) { cb({ status: 'failed', error: { message: 'Insertion failed' } }); return; }
@@ -31,16 +31,17 @@ function harness() {
     Office: { onReady: fn => { ready = fn; }, AsyncResultStatus: { Succeeded: 'ok' }, CoercionType: { Text: 'text' }, context: { mailbox: { item } } },
     fetch: async (url, init) => {
       calls.push({ url, body: JSON.parse(init.body) }); if (onFetch) onFetch();
-      const result = { request_types: rules.typesFor(get('requestType').value) };
+      const result = { request_types: rules.typesFor(get('requestType').value === 'auto' ? detectedType : get('requestType').value) };
       for (const type of result.request_types) {
         result[type] = { requester_type: get('requesterType').value, items: Object.fromEntries(rules.required[type === 'waiver' ? 'waiver' : get('requesterType').value].map(key => [key, { present: !['career_trajectory', 'late_reason'].includes(key), note: '' }])) };
+        if (type === 'waiver') result[type].items.pi_cc = { present: false, note: 'Copy the PI.' };
       }
       return { ok: true, json: async () => ({ result }) };
     }
   };
   vm.runInNewContext(source, context); ready();
   return { elements, calls, inserts, context, body: () => body,
-    changeBody: text => { body = text; }, failInsert: flag => { insertFailure = flag; }, duringFetch: fn => { onFetch = fn; },
+    changeBody: text => { body = text; }, changeCc: list => { cc = list; }, detectType: type => { detectedType = type; }, failCc: () => { ccFailure = true; }, failInsert: flag => { insertFailure = flag; }, duringFetch: fn => { onFetch = fn; },
     review: () => get('reviewBtn').trigger('click'), insert: () => get('insertBtn').trigger('click') };
 }
 
@@ -70,7 +71,7 @@ test('changed drafts cannot receive stale prompts', async () => {
 test('editing during a model call discards the old review', async () => {
   const h = harness(); h.duringFetch(() => h.changeBody('New draft while review was running'));
   await h.review(); assert.equal(h.elements.insertBtn.disabled, true);
-  assert.match(h.elements.status.textContent, /draft or attachment text changed during the check/);
+  assert.match(h.elements.status.textContent, /draft, Cc line, or attachment text changed during the check/);
 });
 
 test('failed insertion leaves the draft intact and allows retry', async () => {
@@ -142,4 +143,46 @@ test('sender preview and inserted text end with PI failure resources and do not 
   await h.insert(); await h.review();
   assert.equal(h.elements.insertBtn.disabled, true);
   assert.equal((h.body().match(/18k6KYQePCa7umzT3RuIaufTxG6UFI13dtVshWh2gEBc/g) || []).length, 1);
+});
+
+test('auto detection chooses the inferred checklist and shows the detected type', async () => {
+  const h = harness(); h.elements.requestType.value = 'auto'; h.detectType('waiver');
+  await h.review();
+  assert.equal(h.calls[0].body.request_type, 'auto');
+  assert(h.elements.results.children.some(child => child.textContent.includes('Reviewing: Proposal waiver')));
+  assert.match(h.elements.preview.textContent, /Reason for Waiver:/);
+  assert.doesNotMatch(h.elements.preview.textContent, /Career Trajectory:/);
+  assert.equal(h.elements.piCategory.hidden, true);
+});
+
+test('combined requests ask for separate emails instead of inserting a combined checklist', async () => {
+  const h = harness(); h.elements.requestType.value = 'auto'; h.detectType('both');
+  await h.review();
+  assert(h.elements.results.children.some(child => child.textContent.includes('two separate emails')));
+  assert.equal(h.elements.insertBtn.disabled, true);
+  await h.insert(); assert.equal(h.inserts.length, 0);
+});
+
+test('actual Cc recipients and explicit head confirmation are sent to the checker', async () => {
+  const h = harness(); const cc = [{ displayName: 'Jamie Example', emailAddress: 'jamie@example.test' }];
+  h.changeCc(cc); h.elements.headCcConfirmed.checked = true;
+  await h.review();
+  assert.deepEqual(h.calls[0].body.cc, cc);
+  assert.equal(h.calls[0].body.head_cc_confirmed, true);
+});
+
+test('changing Cc clears head confirmation and prevents stale insertion', async () => {
+  const h = harness(); h.changeCc([{ displayName: 'Jamie Example', emailAddress: 'jamie@example.test' }]);
+  h.elements.headCcConfirmed.checked = true; await h.review();
+  h.changeCc([{ displayName: 'Someone Else', emailAddress: 'else@example.test' }]);
+  await h.insert();
+  assert.equal(h.inserts.length, 0);
+  assert.equal(h.elements.headCcConfirmed.checked, false);
+  assert.match(h.elements.status.textContent, /Cc line changed/);
+});
+
+test('Cc read failure is surfaced instead of treating unread recipients as missing', async () => {
+  const h = harness(); h.failCc(); await h.review();
+  assert.equal(h.calls.length, 0);
+  assert.match(h.elements.status.textContent, /Cc unavailable/);
 });

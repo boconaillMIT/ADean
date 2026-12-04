@@ -9,6 +9,7 @@ function resultFor(selection = 'one_time_pi', category = 'standard', absent = []
   for (const type of result.request_types) {
     result[type] = { requester_type: category, items: Object.fromEntries(
       rules.required[type === 'waiver' ? type : category].map(key => [key, { present: !absent.includes(key), note: '' }])) };
+    if (type === 'waiver') result[type].items.pi_cc = { present: !absent.includes('pi_cc'), note: '' };
   }
   return result;
 }
@@ -43,14 +44,11 @@ test('unfilled and partially filled prompts stay missing even if the model marks
   assert.equal(rules.review(resultFor(), 'one_time_pi', 'standard', 'Career Trajectory: Leading this project will develop independent research and mentoring skills.').count, 0);
 });
 
-test('combined requests check both types and insert shared prompts once', () => {
+test('combined requests require separate emails instead of a combined checklist', () => {
   const result = resultFor('both', 'standard', ['due_date', 'project_title', 'proposal_title', 'sponsor', 'sponsor_name']);
   const review = rules.review(result, 'both', 'standard', 'Draft');
-  assert.equal(review.count, 6);
-  const text = rules.insertionText(review.groups.flatMap(group => group.missing));
-  assert.equal((text.match(/Sponsor Deadline:/g) || []).length, 1);
-  assert.equal((text.match(/Proposal Title:/g) || []).length, 1);
-  assert.equal((text.match(/Sponsor:/g) || []).length, 1);
+  assert.equal(review.splitRequired, true);
+  assert.equal(review.groups.length, 0);
 });
 
 test('special categories do not request the standard career development plan', () => {
@@ -85,7 +83,7 @@ test('compose mode uses the selected type/category and treats draft prompts as i
   const h = backend();
   assert.equal((await h.post({ subject: 'Synthetic', body: 'Career Trajectory: [describe ...]', review_mode: 'compose', request_type: 'both', requester_type: 'incoming_faculty' })).statusCode, 200);
   const prompt = h.calls[0].messages[0].content;
-  assert.match(prompt, /Use EXACTLY these request_types even if the draft is sparse: \["waiver","one_time_pi"\]/);
+  assert.match(prompt, /sender selected request_types \["waiver","one_time_pi"\]/);
   assert.match(prompt, /use requester_type "incoming_faculty"/);
   assert.match(prompt, /present:false/);
   assert.match(prompt, /quoted prior messages/);
@@ -150,8 +148,8 @@ test('incomplete PI, waiver and combined checks receive exactly their own failur
   assert.equal(rules.insertionText([], []), '');
 });
 
-test('combined requests link only to the type that failed', () => {
-  const review = rules.review(resultFor('both', 'standard', ['researcher_kerberos']), 'both', 'standard', 'Draft');
+test('single detected request links only to the type that failed', () => {
+  const review = rules.review(resultFor('one_time_pi', 'standard', ['researcher_kerberos']), 'auto', 'standard', 'Draft');
   const text = rules.insertionText(review.groups.flatMap(g => g.missing), review.groups.filter(g => g.missing.length).map(g => g.type));
   assert.match(text, /18k6KYQePCa7umzT3RuIaufTxG6UFI13dtVshWh2gEBc/);
   assert.doesNotMatch(text, /1_iOb2SexEwkKpoS-kzdJSWtwozI0RrCVgJFFqdNB60g/);
@@ -177,4 +175,69 @@ test('backend returns explicitly extracted Kerberos and instructs against confus
   assert.equal(output.one_time_pi.items.researcher_kerberos.value, 'example');
   assert.equal(output.one_time_pi.facts.kerberos, 'example');
   assert.match(h.calls[0].messages[0].content, /Do not use the sender's or mentor's username/);
+});
+
+test('automatic detection accepts either single request type and asks for a choice if unclear', async () => {
+  for (const type of ['waiver', 'one_time_pi']) {
+    assert.equal(rules.review(resultFor(type), 'auto', 'standard', 'Draft').groups[0].type, type);
+  }
+  assert.throws(() => rules.review({ request_types: [] }, 'auto', 'standard', ''), /Choose waiver or PI status/);
+  const h = backend();
+  assert.equal((await h.post({ body: 'Synthetic request', review_mode: 'compose', request_type: 'auto', requester_type: 'standard' })).statusCode, 200);
+  assert.match(h.calls[0].messages[0].content, /Infer whether this is a waiver request/);
+  assert.match(h.calls[0].messages[0].content, /citing policy\/template resource links/);
+});
+
+test('the identified department head on actual Cc is sufficient endorsement', async () => {
+  const response = resultFor('one_time_pi', 'standard', ['endorsement']);
+  response.recipient_roles = { department_head: { name: 'Jamie Example', email: 'jamie@example.test' } };
+  const h = backend(response);
+  const output = JSON.parse((await h.post({ review_mode: 'compose', request_type: 'one_time_pi', requester_type: 'standard', cc: [{ displayName: 'Jamie Example', emailAddress: 'JAMIE@example.test' }] })).body).result;
+  assert.equal(output.one_time_pi.items.endorsement.present, true);
+  assert.equal(output.cc_checks.department_head.present, true);
+});
+
+test('head identity cannot be inferred from an arbitrary copied mentor', async () => {
+  const response = resultFor('one_time_pi', 'standard', ['endorsement']);
+  const output = JSON.parse((await backend(response).post({ review_mode: 'compose', request_type: 'one_time_pi', requester_type: 'standard', cc: [{ displayName: 'Mentor Example', emailAddress: 'mentor@example.test' }] })).body).result;
+  assert.equal(output.one_time_pi.items.endorsement.present, false);
+  assert.match(output.one_time_pi.items.endorsement.note, /confirm that they are among/);
+});
+
+test('sender confirmation counts the copied head only with a nonempty Cc line', async () => {
+  for (const hasCc of [true, false]) {
+    const response = resultFor('one_time_pi', 'standard', ['endorsement']);
+    const output = JSON.parse((await backend(response).post({ review_mode: 'compose', request_type: 'one_time_pi', requester_type: 'standard', head_cc_confirmed: true,
+      cc: hasCc ? [{ displayName: 'Jamie Example', emailAddress: 'jamie@example.test' }] : [] })).body).result;
+    assert.equal(output.one_time_pi.items.endorsement.present, hasCc);
+  }
+});
+
+test('waiver PI must match actual Cc by email or full name, not body assertions', async () => {
+  for (const [cc, present] of [
+    [[{ displayName: 'Alex Example', emailAddress: 'alex@example.test' }], true],
+    [[{ displayName: 'Someone Else', emailAddress: 'else@example.test' }], false],
+    [[], false]
+  ]) {
+    const response = resultFor('waiver'); response.recipient_roles = { waiver_pi: { name: 'Alex Example', email: 'alex@example.test' } };
+    const output = JSON.parse((await backend(response).post({ body: 'The PI is copied.', review_mode: 'compose', request_type: 'waiver', requester_type: 'standard', cc })).body).result;
+    assert.equal(output.waiver.items.pi_cc.present, present);
+  }
+  const response = resultFor('waiver'); response.waiver.values = { pi: 'Alex Example' };
+  const output = JSON.parse((await backend(response).post({ review_mode: 'compose', request_type: 'waiver', requester_type: 'standard', cc: [{ displayName: 'Prof. Example, Alex', emailAddress: 'alex@example.test' }] })).body).result;
+  assert.equal(output.waiver.items.pi_cc.present, true);
+});
+
+test('a missing PI copy is an action in Outlook and not a prose placeholder', () => {
+  const review = rules.review(resultFor('waiver', 'standard', ['pi_cc']), 'auto', 'standard', 'Draft');
+  assert.equal(review.groups[0].missing[0].actionOnly, true);
+  assert.equal(rules.insertionText(review.groups[0].missing), '');
+});
+
+test('malformed Cc data is rejected before a model call', async () => {
+  const h = backend();
+  for (const cc of ['person@example.test', [null], [{ displayName: 'Person' }]]) {
+    assert.equal((await h.post({ review_mode: 'compose', request_type: 'auto', requester_type: 'standard', cc })).statusCode, 400);
+  }
+  assert.equal(h.calls.length, 0);
 });

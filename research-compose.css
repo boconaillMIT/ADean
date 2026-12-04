@@ -23,3 +23,6 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 pre { white-space:pre-wrap; overflow-wrap:anywhere; font:13px/1.6 "Segoe UI",system-ui,sans-serif; padding:12px; background:var(--wash); border:1px solid var(--line); border-radius:4px; }
 .footnote { font-size:12px; border-top:1px solid var(--line); padding-top:12px; margin-top:24px; }
 [hidden] { display:none !important; }
+summary { cursor:pointer; margin-top:12px; color:var(--accent); }
+.check { display:flex; align-items:baseline; gap:8px; font-size:13px; font-weight:400; }
+.check input { flex-shrink:0; }

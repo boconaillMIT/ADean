@@ -21,7 +21,8 @@
     late_reason: ['Reason for Waiver', 'explain why the proposal will arrive after the RAS five-business-day review deadline'],
     researcher_name: ['Researcher Name', 'enter the proposed PI/Co-PI’s full name'],
     researcher_kerberos: ['Researcher Kerberos', 'enter the proposed PI/Co-PI’s MIT Kerberos username, not the sender’s or mentor’s'],
-    endorsement: ['Department / Lab Head Endorsement', 'describe the endorsement and identify the endorsing head; obtain confirmation if still pending'],
+    endorsement: ['Department / Lab Head Endorsement', 'copy the department / lab head, or include their endorsement; an email endorsement is sufficient'],
+    pi_cc: ['PI on Cc', 'add the proposal PI to the email’s Cc line, then review again'],
     reason_needed: ['Reason PI Status Is Needed', 'explain why this researcher needs one-time PI/Co-PI status for this proposal'],
     career_trajectory: ['Career Trajectory', 'describe how leading this proposal supports the researcher’s career development and future research goals'],
     mentor_relationship: ['Mentor Relationship', 'identify the mentor and describe the established mentor/mentee relationship'],
@@ -59,29 +60,34 @@
   function review(result, selection, requesterType, body) {
     if (!result || !Array.isArray(result.request_types)) throw new Error('The review response was incomplete. Please try again.');
     if (!Object.hasOwn(required, requesterType) || requesterType === 'waiver') throw new Error('Choose a PI requester category.');
-    const groups = typesFor(selection).map(type => {
+    const detectedTypes = [...new Set(result.request_types)];
+    if (detectedTypes.some(type => !['waiver', 'one_time_pi'].includes(type))) throw new Error('The request type could not be identified. Choose a type and review again.');
+    if (result.combined_request === true || detectedTypes.length === 2) return { groups: [], count: 0, splitRequired: true, detectedTypes };
+    const chosenTypes = selection === 'auto' ? detectedTypes : typesFor(selection);
+    if (!chosenTypes.length) throw new Error('Couldn’t identify the request type. Choose waiver or PI status and review again.');
+    const groups = chosenTypes.map(type => {
       const data = result[type];
       if (!result.request_types.includes(type) || !data || !data.items) throw new Error('The review did not cover the selected request type. Please try again.');
       if (type === 'one_time_pi' && data.requester_type !== requesterType) throw new Error('The PI category did not match your selection. Please review again.');
-      const keys = required[type === 'waiver' ? 'waiver' : requesterType];
+      const keys = type === 'waiver' ? [...required.waiver, 'pi_cc'] : required[requesterType];
       const missing = [];
       for (const key of keys) {
         const item = data.items[key];
         if (!item || typeof item.present !== 'boolean') throw new Error('The review omitted a checklist item. Please try again.');
         if (!item.present || hasBlankPrompt(key, body)) {
           missing.push({ type, key, label: fields[key][0], prompt: promptFor(key),
-            alreadyInserted: hasBlankPrompt(key, body),
+            alreadyInserted: hasBlankPrompt(key, body), actionOnly: key === 'pi_cc',
             note: typeof item.note === 'string' ? item.note.slice(0, 600) : '' });
         }
       }
       return { type, label: typeLabels[type], total: keys.length, missing };
     });
-    return { groups, count: groups.reduce((sum, group) => sum + group.missing.length, 0) };
+    return { groups, count: groups.reduce((sum, group) => sum + group.missing.length, 0), detectedTypes, splitRequired: false };
   }
 
   function insertionText(items, failedTypes = [], existingBody = '') {
     // A combined request may share Sponsor, Proposal Title and Sponsor Deadline.
-    const lines = [...new Set(items.filter(item => !item.alreadyInserted).map(item => item.prompt))];
+    const lines = [...new Set(items.filter(item => !item.alreadyInserted && !item.actionOnly).map(item => item.prompt))];
     const footer = resources.text(failedTypes, existingBody);
     if (footer) lines.push(footer);
     return lines.length ? lines.join('\n\n') + '\n\n' : '';

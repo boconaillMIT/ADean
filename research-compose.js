@@ -3,7 +3,7 @@
   'use strict';
   const rules = ResearchDraftRules;
   const el = id => document.getElementById(id);
-  let item, snapshot = null, choices = [], busy = false;
+  let item, snapshot = null, choices = [], busy = false, lastCcKey = null;
 
   function status(text, error) {
     el('status').textContent = text;
@@ -36,7 +36,18 @@
     if (Office.context.mailbox.item !== item) throw new Error('The open draft changed. Close and reopen this review panel.');
     const subject = await officeCall(cb => item.subject.getAsync(cb));
     const body = await officeCall(cb => item.body.getAsync(Office.CoercionType.Text, cb));
-    return { subject: subject || '', body: body || '' };
+    if (!item.cc || typeof item.cc.getAsync !== 'function') throw new Error('Could not read the Cc line. Reopen the add-in in an Outlook compose window.');
+    const recipients = await officeCall(cb => item.cc.getAsync(cb));
+    const cc = (recipients || []).map(recipient => ({ displayName: recipient.displayName || '', emailAddress: recipient.emailAddress || '' }));
+    cc.sort((a, b) => (a.emailAddress + a.displayName).localeCompare(b.emailAddress + b.displayName));
+    const ccKey = JSON.stringify(cc);
+    if (lastCcKey !== null && ccKey !== lastCcKey) el('headCcConfirmed').checked = false;
+    lastCcKey = ccKey;
+    el('ccSummary').textContent = cc.length ? 'Cc: ' + cc.map(recipient => recipient.displayName || recipient.emailAddress).join('; ') : 'No resolved Cc recipients. Add recipients in Outlook and resolve their names before reviewing.';
+    return { subject: subject || '', body: body || '', cc, ccKey, head_cc_confirmed: el('headCcConfirmed').checked === true };
+  }
+  function sameDraft(current, reviewed) {
+    return current.subject === reviewed.subject && current.body === reviewed.body && current.ccKey === reviewed.ccKey && current.head_cc_confirmed === reviewed.head_cc_confirmed;
   }
   function selectedPrompts() {
     return choices.filter(choice => choice.checkbox.checked && !choice.checkbox.disabled).map(choice => choice.field);
@@ -55,6 +66,15 @@
     return p;
   }
   function render(review) {
+    if (review.splitRequired) {
+      const notice = paragraph('This email appears to request both a waiver and PI / Co-PI status. Please send two separate emails, then review each request.', 'verdict');
+      el('results').appendChild(notice);
+      el('insertArea').hidden = true;
+      return;
+    }
+    const detected = paragraph('Reviewing: ' + review.groups.map(group => group.label).join(', ') + '. Change Request type above if this is incorrect.', 'hint');
+    el('results').appendChild(detected);
+    el('piCategory').hidden = review.detectedTypes[0] === 'waiver';
     const verdict = paragraph(review.count
       ? review.count + ' missing or incomplete checklist ' + (review.count === 1 ? 'item' : 'items')
       : 'All checklist items appear present in the supplied text.');
@@ -72,12 +92,12 @@
         const row = document.createElement('li');
         const label = document.createElement('label');
         const checkbox = document.createElement('input'); checkbox.type = 'checkbox';
-        checkbox.checked = !field.alreadyInserted; checkbox.disabled = field.alreadyInserted;
+        checkbox.checked = !field.alreadyInserted && !field.actionOnly; checkbox.disabled = field.alreadyInserted || field.actionOnly;
         checkbox.addEventListener('change', updatePreview);
         const name = document.createElement('span'); name.textContent = field.label;
         label.appendChild(checkbox); label.appendChild(name); row.appendChild(label);
         if (field.note) row.appendChild(paragraph(field.note));
-        row.appendChild(paragraph(field.prompt, 'hint'));
+        row.appendChild(paragraph(field.actionOnly ? 'Add the proposal PI to Cc in Outlook, then review again.' : field.prompt, 'hint'));
         if (field.alreadyInserted) row.appendChild(paragraph('A blank prompt is already in the draft. Fill it in before reviewing again.', 'existing'));
         list.appendChild(row); choices.push({ checkbox, field });
       }
@@ -111,12 +131,12 @@
       if (!response.ok) throw new Error(data.error || 'The review service could not complete the check.');
       const review = rules.review(data.result, selected.requestType, selected.requesterType, draft.body);
       const current = await readDraft();
-      if (current.subject !== draft.subject || current.body !== draft.body || el('attachmentText').value !== attachmentText) {
-        throw new Error('The draft or attachment text changed during the check. Review again to check the latest text.');
+      if (!sameDraft(current, draft) || el('attachmentText').value !== attachmentText) {
+        throw new Error('The draft, Cc line, or attachment text changed during the check. Review again to check the latest text.');
       }
-      snapshot = { ...draft, ...selected, attachmentText, failedTypes: review.groups.filter(group => group.missing.length).map(group => group.type) };
+      snapshot = review.splitRequired ? null : { ...draft, ...selected, attachmentText, failedTypes: review.groups.filter(group => group.missing.length).map(group => group.type) };
       render(review);
-      status(review.count ? 'Review complete. Add the selected prompts or complete the missing information in your own words.' : 'Review complete. Check the details before sending.');
+      status(review.splitRequired ? 'Separate the two requests before continuing.' : review.count ? 'Review complete. Add the selected prompts or complete the missing information in your own words.' : 'Review complete. Check the details before sending.');
     } catch (error) {
       invalidate();
       status(error.name === 'AbortError' ? 'The review timed out. Please try again.' : error.message, true);
@@ -131,9 +151,9 @@
     setBusy(true); status('Checking the draft before inserting…');
     try {
       const current = await readDraft();
-      if (current.subject !== reviewed.subject || current.body !== reviewed.body || el('attachmentText').value !== reviewed.attachmentText) {
+      if (!sameDraft(current, reviewed) || el('attachmentText').value !== reviewed.attachmentText) {
         invalidate();
-        throw new Error('The draft has changed or attachment text was edited since the review. Review again before inserting prompts.');
+        throw new Error('The draft has changed, the Cc line changed, or attachment text was edited since the review. Review again before inserting prompts.');
       }
       // Prepend adds content without replacing a selection, signature, or existing draft text.
       await officeCall(cb => item.body.prependAsync(text, { coercionType: Office.CoercionType.Text }, cb));
@@ -145,6 +165,9 @@
 
   el('reviewBtn').addEventListener('click', runReview);
   el('insertBtn').addEventListener('click', insertPrompts);
+  el('headCcConfirmed').addEventListener('change', () => {
+    invalidate(); status('Cc confirmation changed. Review again to update the endorsement check.');
+  });
   el('attachmentText').addEventListener('input', () => {
     invalidate();
     status('Attachment text changed. Review again to include the latest text.');
