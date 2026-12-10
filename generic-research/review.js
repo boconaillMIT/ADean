@@ -32,6 +32,7 @@
     for(const group of review.groups){
       const heading=document.createElement('h2');heading.textContent=group.label;el('results').appendChild(heading);
       if(group.type==='one_time_pi')el('results').appendChild(p('Category: '+({standard:'Developing researcher',incoming_faculty:'Incoming / visiting faculty',emeritus:'Emeritus / post-tenure / retired faculty'}[group.category]),'hint'));
+      if(group.mechanismNote)el('results').appendChild(p(group.mechanismNote,'hint'));
       const list=document.createElement('ul');
       for(const field of group.items){const row=document.createElement('li');row.className='item';const title=document.createElement('span');title.className=field.present?'present':'missing';title.textContent=(field.present?'✓ ':'• ')+field.label;row.appendChild(title);if(!field.present)row.appendChild(p(field.note));list.appendChild(row);}
       el('results').appendChild(list);

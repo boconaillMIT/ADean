@@ -85,3 +85,36 @@ test('generic browser code contains no database paths, fixed routing or automati
   assert.doesNotMatch(code,/qb-|quickbase|PLATA|FIXED_RAS|SOE_RESEARCH|sendAsync|displayReplyAllForm|dplata|soe-research/i);
   assert.deepEqual([...code.matchAll(/fetch\('([^']+)'/g)].map(match=>match[1]),['/.netlify/functions/parley-research-generic']);
 });
+const k99Input=extra=>input({body:'Please review the forwarded PI status request.\nReason: NIH K99/R00 career transition award.\nBudget: K99 phase $125K; R00 phase $249K per year.',...extra});
+test('K99/R00 budget passes without effort in read and compose, while other missing checks remain',()=>{
+  for(const mode of ['read','compose']) {
+    const review=rules.normalize(fixture('one_time_pi','standard',['budget','salary_support','researcher_kerberos']),k99Input({mode}));
+    const group=review.groups[0];
+    assert(!group.missing.some(item=>item.key==='budget'));
+    assert(group.missing.some(item=>item.key==='salary_support'));
+    assert(group.missing.some(item=>item.key==='researcher_kerberos'));
+    assert.match(group.mechanismNote,/K99\/R00 detected/);
+    assert.match(rules.summaryText(review),/Present: Proposal budget/);
+    assert.doesNotMatch(rules.promptText(review,{},''),/researcher’s effort/);
+  }
+});
+test('K99 missing budget still fails and its inserted prompt requests budget alone',()=>{
+  const review=rules.normalize(fixture(),k99Input({body:'NIH K99/R00 request. Salary support: $50000.'}));
+  assert(review.groups[0].missing.some(item=>item.key==='budget'));
+  assert.match(rules.promptText(review,{},''),/Proposal budget: \[state the proposal budget\]/);
+});
+test('K99 accepts verbatim budget evidence from prose or pasted attachments but never invented evidence',()=>{
+  const result=fixture('one_time_pi','standard',['budget']);
+  result.one_time_pi.items.budget_amount={present:true,value:'the proposal requests $125000'};
+  const review=rules.normalize(result,input({body:'NIH K99 request.',attachment_text:'For year one, the proposal requests $125000.'}));
+  assert(!review.groups[0].missing.some(item=>item.key==='budget'));
+  const invented=rules.normalize(result,input({body:'NIH K99 request with no budget stated.'}));
+  assert(invented.groups[0].missing.some(item=>item.key==='budget'));
+});
+test('ordinary PI requests and waivers retain their original checklist',()=>{
+  const review=rules.normalize(fixture('one_time_pi','standard',['budget']),input({body:'NIH R01 proposal. Budget: $125000.'}));
+  assert(review.groups[0].missing.some(item=>item.key==='budget'));
+  assert.equal(review.groups[0].mechanismNote,'');
+  const waiver=rules.normalize(fixture('waiver'),k99Input());
+  assert.equal(waiver.groups[0].mechanismNote,'');
+});

@@ -42,6 +42,17 @@
     const name = key(identity.name);
     return cc.some(person => email ? person.emailAddress.toLowerCase() === email : name.split(' ').length >= 2 && key(person.displayName) === name);
   }
+  function k99Request(input) {
+    return /\bK\s*99\b/i.test([input.subject,input.body,input.attachment_text].filter(Boolean).join('\n'));
+  }
+  function statedBudget(input, item) {
+    const text=[input.body,input.attachment_text].filter(Boolean).join('\n');
+    const amount=/\$\s*\d[\d,.]*(?:\s*[kKmM])?|\bUSD\s*\d[\d,.]*/;
+    // Accept only verbatim extracted evidence, or an explicitly labeled budget line.
+    const value=String(item?.value || '').trim();
+    if(item?.present===true && value && text.includes(value) && amount.test(value))return true;
+    return text.split(/\r?\n/).some(line=>/^\s*(?:proposal\s+|total\s+)?budget\s*:/i.test(line) && amount.test(line));
+  }
   function normalize(result, input) {
     if (!result || !Array.isArray(result.request_types) || result.request_types.some(type => !Object.hasOwn(labels,type))) throw new Error('The review response could not be read. Please try again.');
     const types = [...new Set(result.request_types)];
@@ -60,15 +71,19 @@
         data.items.researcher_kerberos = { present, value: present ? username : '', note: 'Use the proposed researcher’s username, not the sender’s or mentor’s.' };
         if (copied(roles.department_head,cc) || (input.head_cc_confirmed === true && cc.length > 0)) data.items.endorsement = { present:true, note:'' };
       }
+      const k99 = type==='one_time_pi' && k99Request(input);
+      if(k99 && category==='standard') {
+        data.items.budget = {present:statedBudget(input,data.items.budget_amount),note:'Provide the proposal budget. A separate researcher effort level is not required for this K99/R00 pre-check.'};
+      }
       const items = required[category].map(key => {
         const item = data.items[key];
         if (!item || typeof item.present !== 'boolean') throw new Error('The review omitted a checklist item. Please try again.');
-        const label = fields[key][0];
+        const [label, instruction] = k99 && key==='budget' ? ['Proposal budget','state the proposal budget'] : fields[key];
         const escaped = label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
         const blank = new RegExp('^\\s*'+escaped+':\\s*(?:\\[[^\\r\\n]*\\]|TBD|TODO|\\.{3}|…)?\\s*$','im').test(input.body || '');
-        return { key,label,present:item.present && !blank, note:item.present && !blank ? '' : String(item.note || fields[key][1]).slice(0,600), prompt:label+': ['+fields[key][1]+']', actionOnly:key==='pi_cc', alreadyInserted:blank };
+        return { key,label,present:item.present && !blank, note:item.present && !blank ? '' : String(item.note || instruction).slice(0,600), prompt:label+': ['+instruction+']', actionOnly:key==='pi_cc', alreadyInserted:blank };
       });
-      groups.push({type,label:labels[type],category,summary:typeof data.summary==='string'?data.summary.slice(0,1500):'',items,missing:items.filter(item => !item.present)});
+      groups.push({type,label:labels[type],category,mechanismNote:k99?'K99/R00 detected. A separate researcher effort level is not required for this pre-check. Other completeness checks still apply.':'',summary:typeof data.summary==='string'?data.summary.slice(0,1500):'',items,missing:items.filter(item => !item.present)});
     }
     return {groups,missingCount:groups.reduce((total,g)=>total+g.missing.length,0),splitRequired:input.mode==='compose' && types.length>1};
   }
@@ -90,7 +105,7 @@
     return 'Hello,\n\nThank you for the research request. Please provide or clarify the following information so the request can proceed to review:\n\n'+lines.join('\n')+'\n\nPlease reply with the missing details.'+resourcesText(review.groups,settings)+'\n\nThank you,';
   }
   function summaryText(review) {
-    return 'Research request review\n\n'+review.groups.map(group=>group.label+'\n'+(group.summary?group.summary+'\n\n':'')+group.items.map(item=>(item.present?'Present: ':'Missing / unclear: ')+item.label+(item.present?'':' — '+item.note)).join('\n')).join('\n\n')+'\n\nThis is a completeness check. The authorized reviewer should confirm the facts and apply the unit’s policies before making a decision.';
+    return 'Research request review\n\n'+review.groups.map(group=>group.label+'\n'+(group.mechanismNote?group.mechanismNote+'\n':'')+(group.summary?group.summary+'\n\n':'')+group.items.map(item=>(item.present?'Present: ':'Missing / unclear: ')+item.label+(item.present?'':' — '+item.note)).join('\n')).join('\n\n')+'\n\nThis is a completeness check. The authorized reviewer should confirm the facts and apply the unit’s policies before making a decision.';
   }
   function promptText(review,settings,body) {
     const prompts=[...new Set(review.groups.flatMap(group=>group.missing.filter(item=>!item.actionOnly&&!item.alreadyInserted).map(item=>item.prompt)))];
