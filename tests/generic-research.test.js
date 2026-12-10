@@ -70,6 +70,7 @@ test('the backend makes only one network call, to Parley, and excludes local app
   assert.equal(response.status,200);assert.equal(h.calls.length,1);
   assert.equal(h.calls[0].url,'https://parley.api.mit.edu/v1/chat/completions');
   assert.match(JSON.parse(h.calls[0].init.body).messages[0].content,/Never enforce any particular school's effort cap/);
+  assert.match(JSON.parse(h.calls[0].init.body).messages[0].content,/A plausible calendar date satisfies due_date for BOTH request types even when the time or time zone is not stated/);
   assert.doesNotMatch(JSON.stringify(response),/synthetic-key/);
 });
 test('bad input, missing credentials, service failures and partial checklists fail visibly',async()=>{

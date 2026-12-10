@@ -15,7 +15,7 @@
     sponsor: ['Sponsor', 'name the sponsor'],
     budget: ['Budget and effort', 'state the proposal budget and researcher’s effort'],
     salary_support: ['Salary support', 'state the researcher’s salary support from this proposal, including if none'],
-    due_date: ['Sponsor deadline', 'provide the date, time and time zone'],
+    due_date: ['Sponsor deadline', 'provide the sponsor’s deadline date'],
     oversight_individual: ['Oversight individual', 'identify who will oversee the researcher and project'],
     research_landscape: ['Research context', 'describe how the work relates to the unit’s existing research'],
     visiting_appointment: ['Incoming / visiting appointment', 'confirm the appointment and relevant dates'],
