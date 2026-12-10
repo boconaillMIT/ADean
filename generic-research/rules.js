@@ -1,0 +1,101 @@
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.GenericResearchRules = api;
+})(typeof globalThis === 'object' ? globalThis : this, function () {
+  'use strict';
+  const fields = {
+    researcher_name: ['Researcher name', 'provide the proposed PI/Co-PI’s full name'],
+    researcher_kerberos: ['Researcher Kerberos', 'provide the proposed researcher’s MIT username'],
+    endorsement: ['Department / lab head endorsement', 'copy the department/lab head or include their endorsement'],
+    reason_needed: ['Reason PI status is needed', 'explain why this researcher needs PI/Co-PI status for the proposal'],
+    career_trajectory: ['Career trajectory', 'describe how the project supports the researcher’s career development'],
+    mentor_relationship: ['Mentor relationship', 'identify the mentor and describe the established mentoring relationship'],
+    proposal_title: ['Proposal title', 'provide the full proposal title'],
+    sponsor: ['Sponsor', 'name the sponsor'],
+    budget: ['Budget and effort', 'state the proposal budget and researcher’s effort'],
+    salary_support: ['Salary support', 'state the researcher’s salary support from this proposal, including if none'],
+    due_date: ['Sponsor deadline', 'provide the date, time and time zone'],
+    oversight_individual: ['Oversight individual', 'identify who will oversee the researcher and project'],
+    research_landscape: ['Research context', 'describe how the work relates to the unit’s existing research'],
+    visiting_appointment: ['Incoming / visiting appointment', 'confirm the appointment and relevant dates'],
+    work_authorization: ['Work authorization', 'confirm the relevant work authorization or note what needs confirmation'],
+    emeritus_confirmation: ['Appointment status', 'confirm the researcher’s emeritus, post-tenure or retired status'],
+    principal_investigator: ['Principal investigator', 'identify the proposal PI'],
+    dlc: ['Department / lab / center', 'identify the submitting unit'],
+    ras_contact: ['RAS contact', 'name the RAS-side proposal reviewer, rather than the departmental administrator'],
+    late_reason: ['Reason for waiver', 'explain why the proposal cannot meet the normal review deadline'],
+    pi_cc: ['PI on Cc', 'add the proposal PI to the actual Cc line, then check again']
+  };
+  const required = {
+    waiver: ['principal_investigator', 'proposal_title', 'sponsor', 'dlc', 'due_date', 'ras_contact', 'late_reason', 'pi_cc'],
+    standard: ['researcher_name', 'researcher_kerberos', 'endorsement', 'reason_needed', 'career_trajectory', 'mentor_relationship', 'proposal_title', 'sponsor', 'budget', 'salary_support', 'due_date', 'oversight_individual', 'research_landscape'],
+    incoming_faculty: ['researcher_name', 'researcher_kerberos', 'proposal_title', 'sponsor', 'due_date', 'visiting_appointment', 'work_authorization'],
+    emeritus: ['researcher_name', 'researcher_kerberos', 'proposal_title', 'sponsor', 'due_date', 'emeritus_confirmation']
+  };
+  const labels = { waiver: 'Proposal waiver', one_time_pi: 'One-time PI / Co-PI status' };
+  function escapeHtml(value) { return String(value || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function copied(identity, cc) {
+    if (!identity) return false;
+    const email = String(identity.email || '').trim().toLowerCase();
+    const key = value => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w && !['prof','professor','dr'].includes(w)).sort().join(' ');
+    const name = key(identity.name);
+    return cc.some(person => email ? person.emailAddress.toLowerCase() === email : name.split(' ').length >= 2 && key(person.displayName) === name);
+  }
+  function normalize(result, input) {
+    if (!result || !Array.isArray(result.request_types) || result.request_types.some(type => !Object.hasOwn(labels,type))) throw new Error('The review response could not be read. Please try again.');
+    const types = [...new Set(result.request_types)];
+    const groups = [];
+    const cc = input.cc || [], roles = result.recipient_roles || {};
+    for (const type of types) {
+      const data = result[type];
+      if (!data || !data.items) throw new Error('The review omitted a request checklist. Please try again.');
+      const category = type === 'waiver' ? 'waiver' : data.requester_type;
+      if (!Object.hasOwn(required,category) || (type === 'one_time_pi' && category === 'waiver')) throw new Error('The PI requester category could not be read. Please try again.');
+      if (type === 'waiver') data.items.pi_cc = { present: copied(roles.waiver_pi,cc), note: 'The proposal PI must be on the actual Cc line.' };
+      else {
+        const identifier = data.items.researcher_kerberos || {};
+        const username = String(identifier.value || '').trim().toLowerCase();
+        const present = identifier.present === true && /^[a-z0-9_-]+$/.test(username) && !['tbd','todo','unknown','pending'].includes(username);
+        data.items.researcher_kerberos = { present, value: present ? username : '', note: 'Use the proposed researcher’s username, not the sender’s or mentor’s.' };
+        if (copied(roles.department_head,cc) || (input.head_cc_confirmed === true && cc.length > 0)) data.items.endorsement = { present:true, note:'' };
+      }
+      const items = required[category].map(key => {
+        const item = data.items[key];
+        if (!item || typeof item.present !== 'boolean') throw new Error('The review omitted a checklist item. Please try again.');
+        const label = fields[key][0];
+        const escaped = label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+        const blank = new RegExp('^\\s*'+escaped+':\\s*(?:\\[[^\\r\\n]*\\]|TBD|TODO|\\.{3}|…)?\\s*$','im').test(input.body || '');
+        return { key,label,present:item.present && !blank, note:item.present && !blank ? '' : String(item.note || fields[key][1]).slice(0,600), prompt:label+': ['+fields[key][1]+']', actionOnly:key==='pi_cc', alreadyInserted:blank };
+      });
+      groups.push({type,label:labels[type],category,summary:typeof data.summary==='string'?data.summary.slice(0,1500):'',items,missing:items.filter(item => !item.present)});
+    }
+    return {groups,missingCount:groups.reduce((total,g)=>total+g.missing.length,0),splitRequired:input.mode==='compose' && types.length>1};
+  }
+  function resourceLinks(groups,settings={}) {
+    const output = [];
+    const add = (label,url) => { if(!url)return; let parsed;try{parsed=new URL(url);}catch{throw new Error('Guidance links must be valid HTTPS URLs.');} if(parsed.protocol!=='https:')throw new Error('Guidance links must start with https://.');if(!output.some(x=>x.url===parsed.href))output.push({label,url:parsed.href}); };
+    for(const group of groups.filter(group=>group.missing.length)) {
+      if(group.type==='one_time_pi'){add('PI / Co-PI guidance',settings.policyUrl);add('PI / Co-PI request template',settings.piTemplateUrl);}
+      if(group.type==='waiver')add('Waiver request template',settings.waiverTemplateUrl);
+    }
+    return output;
+  }
+  function resourcesText(groups,settings,existing='') {
+    const links=resourceLinks(groups,settings).filter(link=>!existing.includes(link.url));
+    return links.length ? '\n\nHelpful resources:\n'+links.map(link=>link.label+':\n'+link.url).join('\n\n') : '';
+  }
+  function missingText(review,settings) {
+    const lines=review.groups.flatMap(group=>group.missing.map(item=>'- '+item.label+': '+item.note));
+    return 'Hello,\n\nThank you for the research request. Please provide or clarify the following information so the request can proceed to review:\n\n'+lines.join('\n')+'\n\nPlease reply with the missing details.'+resourcesText(review.groups,settings)+'\n\nThank you,';
+  }
+  function summaryText(review) {
+    return 'Research request review\n\n'+review.groups.map(group=>group.label+'\n'+(group.summary?group.summary+'\n\n':'')+group.items.map(item=>(item.present?'Present: ':'Missing / unclear: ')+item.label+(item.present?'':' — '+item.note)).join('\n')).join('\n\n')+'\n\nThis is a completeness check. The authorized reviewer should confirm the facts and apply the unit’s policies before making a decision.';
+  }
+  function promptText(review,settings,body) {
+    const prompts=[...new Set(review.groups.flatMap(group=>group.missing.filter(item=>!item.actionOnly&&!item.alreadyInserted).map(item=>item.prompt)))];
+    return prompts.join('\n\n')+resourcesText(review.groups,settings,body)+(prompts.length?'\n\n':'');
+  }
+  function emailHtml(text) { return '<div>'+escapeHtml(text).replace(/https:\/\/[^\s<>]+/g,url=>'<a href="'+url+'">'+url+'</a>').replace(/\r?\n/g,'<br>')+'</div>'; }
+  return {fields,required,labels,escapeHtml,copied,normalize,resourceLinks,resourcesText,missingText,summaryText,promptText,emailHtml};
+});

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Research Request Review</title>
+  <link rel="stylesheet" href="review.css">
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script defer src="rules.js"></script><script defer src="review.js"></script>
+</head>
+<body>
+  <header><img src="icons/review-32.png" width="32" height="32" alt=""><h1>Research Request Review</h1></header>
+  <p class="hint">Check proposal waiver and one-time PI / Co-PI requests for missing information.</p>
+  <label for="requestType">Request type</label>
+  <select id="requestType"><option value="auto">Detect from the email</option><option value="waiver">Proposal waiver</option><option value="one_time_pi">One-time PI / Co-PI status</option></select>
+  <label for="requesterType">PI requester category</label>
+  <select id="requesterType"><option value="auto">Detect from the request</option><option value="standard">Developing researcher</option><option value="incoming_faculty">Incoming / visiting faculty</option><option value="emeritus">Emeritus / post-tenure / retired faculty</option></select>
+  <label for="attachmentText">Paste attachment text (optional)</label>
+  <textarea id="attachmentText" rows="5" placeholder="Paste relevant text from a PDF, Word document or other attachment."></textarea>
+  <p class="hint">Pasted text is included in the check. Actual attachment files are not opened automatically.</p>
+  <details><summary>Cc and endorsement</summary>
+    <p id="ccSummary" class="hint">The check uses the email’s actual Cc line.</p>
+    <label class="check"><input type="checkbox" id="headCopied"> The department / lab head is one of the Cc recipients</label>
+    <p class="hint">Confirm this if their role is not clear from the request. Copying the head is sufficient for the endorsement check.</p>
+  </details>
+  <details><summary>Optional guidance and template links</summary>
+    <p class="hint">Add your unit’s HTTPS links. They appear in missing-information drafts. Links save only in this browser; no unit or individual is preselected.</p>
+    <label for="policyUrl">PI / Co-PI guidance</label><input id="policyUrl" type="url" placeholder="https://…">
+    <label for="piTemplateUrl">PI / Co-PI request template</label><input id="piTemplateUrl" type="url" placeholder="https://…">
+    <label for="waiverTemplateUrl">Waiver request template</label><input id="waiverTemplateUrl" type="url" placeholder="https://…">
+  </details>
+  <button id="checkBtn" disabled>Check this request</button>
+  <p id="status" role="status" aria-live="polite">Connecting to Outlook…</p>
+  <div id="results"></div>
+  <section id="actions" hidden>
+    <h2>Draft text</h2>
+    <div class="row"><button id="missingBtn" class="secondary">Missing-information reply</button><button id="summaryBtn" class="secondary">Review summary</button></div>
+    <label for="draftText">Review or edit before opening a draft</label><textarea id="draftText" rows="10"></textarea>
+    <div class="row"><button id="replyBtn">Open reply to sender</button><button id="newBtn" class="secondary">Open new email</button><button id="insertBtn" hidden>Insert missing prompts</button></div>
+    <p id="actionHint" class="hint"></p>
+  </section>
+  <footer>Completeness checks support human review. Your unit applies its own policies and makes approval decisions.<br><a href="manifest.xml" download>Download Outlook installation manifest</a><br><a href="Research-Request-Review.zip" download>Download source and setup ZIP</a></footer>
+</body>
+</html>
