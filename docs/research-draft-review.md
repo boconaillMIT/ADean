@@ -1,4 +1,4 @@
-# Research Draft Review
+# Research Pre-Check (DLC)
 
 Sender-facing Outlook compose add-in for proposal waiver and one-time PI/Co-PI status requests. Request type defaults to **Detect from the email**. Parley infers waiver versus PI/Co-PI status from the current draft and supplied attachment text; the result names the detected checklist. The sender can override the type if needed and explicitly select the PI requester category. If both requests are actually made in the same email, the pane asks for two separate emails and offers no combined prompt insertion. Merely naming a PI, including a policy/template link, or quoting an older request is not a combined request. The existing read-mode manifest is unchanged.
 
@@ -32,10 +32,14 @@ Existing installations gain the school selector when the hosted pane reloads. Up
 
 ## Publish and install
 
-Deploy `research-compose.html`, `research-compose.css`, `research-compose-rules.js`, `research-compose.js`, `research-review-manifest.xml`, `icons/research-draft-*` PNGs and the updated `netlify/functions/parley-waiver-check.js` to the existing ADean/waivercheck site. The function uses the existing server-side `PARLEY_RESEARCH_API_KEY`. Install `research-review-manifest.xml` as a custom Outlook add-in for each sender (or distribute through the institution’s add-in deployment process). The new add-in has its own ID and appears in the message compose window as **Review before sending**. The recipient’s Research Pre-Check installation remains separate.
+Deploy `research-compose.html`, `research-compose.css`, `research-compose-rules.js`, `research-compose.js`, `research-review-manifest.xml`, `icons/research-draft-*` PNGs and the updated `netlify/functions/parley-waiver-check.js` to the existing ADean/waivercheck site. The function uses the existing server-side `PARLEY_RESEARCH_API_KEY`. Install `research-review-manifest.xml` as a custom Outlook add-in for each sender (or distribute through the institution’s add-in deployment process). The new add-in has its own ID and appears in the message compose window as **Research Pre-Check (DLC)**. The recipient’s Research Pre-Check installation remains separate.
 
 ## Checks
 
 `node --test tests/research-compose.test.js tests/research-compose-ui.test.js`
 
 Tests use synthetic drafts and mocked Office/Parley calls. They cover checklist categories, placeholders, combined requests, incomplete model responses, insertion failures/retry, stale drafts, and preserving draft content. A live Outlook installation and end-to-end Parley review still need mailbox validation.
+
+## DLC installation name
+
+The separate sender manifest is named **Research Pre-Check (DLC)** in Outlook and on its compose button. Version 1.1.0.1 preserves sender add-in ID `1da22b90-85d0-4c65-b71c-5d23017c6e42` and its teal document-and-pencil icon. Install `research-review-manifest.xml` to restore the DLC sender add-in without replacing the School reviewer.
