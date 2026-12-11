@@ -6,6 +6,8 @@
   <title>Research Pre-Check</title>
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
   <script src="research-request-resources.js"></script>
+  <script src="research-schools.js"></script>
+  <script src="research-school-settings.js"></script>
   <style>
     :root {
       --fg:#1a1a1a; --muted:#666; --ok:#137a3f; --bad:#b3261e; --warn:#8a6d00;
@@ -58,6 +60,7 @@
 </head>
 <body>
   <h1>Research Pre-Check <span style="color:var(--muted);font-size:11px;font-weight:normal;">v2026-10-19a</span></h1>
+  <div id="schoolPicker"></div>
   <details id="pasteBox">
     <summary>Paste PDF / extra text (optional)</summary>
     <textarea id="pastedText" rows="6" placeholder="Paste the PDF text or any extra request content here. It will be included in the check."></textarea>
@@ -143,7 +146,8 @@
     var currentApprovalBody = "";
     var lastOtpiHistory = null;
 
-    Office.onReady(function () {
+    Office.onReady(async function () {
+      if (typeof ResearchSchoolPicker !== 'undefined' && (await ResearchSchoolPicker.init('soe-read')).redirected) return;
       var btn = document.getElementById("checkBtn");
       btn.disabled = false;
       btn.addEventListener("click", runCheck);

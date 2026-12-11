@@ -3,11 +3,16 @@
   'use strict';
   const rules=GenericResearchRules,el=id=>document.getElementById(id);
   const linkKeys=['policyUrl','piTemplateUrl','waiverTemplateUrl'];
-  let item,initialId,mode='read',lastCcKey=null,busy=false,latest=null;
+  let item,initialId,mode='read',lastCcKey=null,busy=false,latest=null,school='GENERIC';
   function status(text,error=false){el('status').textContent=text;el('status').className=error?'error':'';}
   function invalidate(){latest=null;el('results').replaceChildren();el('actions').hidden=true;el('draftText').value='';}
   function officeCall(invoke){return new Promise((resolve,reject)=>invoke(result=>result.status===Office.AsyncResultStatus.Succeeded?resolve(result.value):reject(new Error(result.error?.message||'Outlook could not complete the action.'))));}
-  function settings(){return Object.fromEntries(linkKeys.map(key=>[key,el(key).value.trim()]));}
+  function settings(){
+    const values=Object.fromEntries(linkKeys.map(key=>[key,el(key).value.trim()]));
+    const profile=rules.schools.profile(school);
+    if(profile.vprBaseline && values.policyUrl===profile.policyUrl)values.policyLabel=school==='VPR'?'VPR PI / Co-PI guidance':'VPR reference guidance (confirm school requirements)';
+    return values;
+  }
   function busyState(value){busy=value;for(const key of ['checkBtn','requestType','requesterType','missingBtn','summaryBtn','replyBtn','newBtn','insertBtn'])el(key).disabled=value;}
   async function readMessage(){
     if(Office.context.mailbox.item!==item||(initialId&&item.itemId&&item.itemId!==initialId))throw new Error('The open message changed. Close and reopen the add-in.');
@@ -21,14 +26,16 @@
     if(lastCcKey!==null&&lastCcKey!==ccKey)el('headCopied').checked=false;
     lastCcKey=ccKey;
     el('ccSummary').textContent=cc.length?'Cc: '+cc.map(p=>p.displayName||p.emailAddress).join('; '):'No resolved Cc recipients.';
-    return {subject,body:body||'',cc,mode,attachment_text:el('attachmentText').value,request_type:el('requestType').value,requester_type:el('requesterType').value,head_cc_confirmed:el('headCopied').checked===true};
+    return {subject,body:body||'',cc,mode,school,cv_provided:el('cvProvided').checked===true,attachment_text:el('attachmentText').value,request_type:el('requestType').value,requester_type:el('requesterType').value,head_cc_confirmed:el('headCopied').checked===true};
   }
   const fingerprint=value=>JSON.stringify(value);
   function p(text,className){const element=document.createElement('p');element.textContent=text;if(className)element.className=className;return element;}
   function render(review){
+    if(review.policyNote)el('results').appendChild(p(review.policyNote,'hint'));
     if(!review.groups.length){el('results').appendChild(p('Could not identify a waiver or PI-status request. Choose a request type above and check again.','verdict'));return;}
     if(review.splitRequired){el('results').appendChild(p('This draft appears to request both a waiver and PI status. Send the requests in separate emails and review each one.','verdict'));return;}
-    el('results').appendChild(p(review.missingCount?review.missingCount+' missing or unclear checklist items':'All checklist items appear present.','verdict'+(review.missingCount?'':' complete')));
+    el('results').appendChild(p(review.missingCount?review.missingCount+' missing or unclear checklist items':review.localRulesConfigured?'All checklist items appear present.':'General checklist items appear present. Confirm additional school requirements.','verdict'+(review.missingCount?'':' complete')));
+    el('cvConfirmation').hidden=!rules.schools.profile(school).cvRequired || !review.groups.some(group=>group.type==='one_time_pi');
     for(const group of review.groups){
       const heading=document.createElement('h2');heading.textContent=group.label;el('results').appendChild(heading);
       if(group.type==='one_time_pi')el('results').appendChild(p('Category: '+({standard:'Developing researcher',incoming_faculty:'Incoming / visiting faculty',emeritus:'Emeritus / post-tenure / retired faculty'}[group.category]),'hint'));
@@ -57,6 +64,7 @@
       try{response=await fetch('/.netlify/functions/parley-research-generic',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify(message)});data=await response.json();}finally{clearTimeout(timer);}
       if(!response.ok)throw new Error(data.error||'The review failed.');
       if(!data.review||!Array.isArray(data.review.groups))throw new Error('The review response was incomplete.');
+      if(data.review.school!==school)throw new Error('The school on the review did not match your selection. Reopen the add-in and check again.');
       if(fingerprint(await readMessage())!==fingerprint(message))throw new Error('The message or supplied text changed during review. Check again.');
       latest={message,review:data.review};
       render(data.review);
@@ -101,10 +109,19 @@
   el('draftText').addEventListener('input',()=>{el('insertBtn').disabled=busy||!el('draftText').value.trim();});
   for(const key of ['requestType','requesterType','headCopied'])el(key).addEventListener('change',()=>{invalidate();status('Options changed. Check the request again.');});
   el('attachmentText').addEventListener('input',()=>{invalidate();status('Attachment text changed. Check again.');});
-  try{const saved=JSON.parse(localStorage.getItem('generic-research-review-links')||'{}');for(const key of linkKeys)if(typeof saved[key]==='string')el(key).value=saved[key];}catch{/* Storage is optional. */}
-  for(const key of linkKeys)el(key).addEventListener('input',()=>{try{localStorage.setItem('generic-research-review-links',JSON.stringify(settings()));}catch{/* Storage is optional. */}});
+  el('cvProvided').addEventListener('change',()=>{invalidate();status('CV confirmation changed. Check again.');});
+  function loadSchoolLinks(){
+    let saved={};try{saved=JSON.parse(localStorage.getItem('generic-research-review-links:'+school)||'{}');}catch{/* Storage is optional. */}
+    for(const key of linkKeys)el(key).value=typeof saved[key]==='string'?saved[key]:(key==='policyUrl'?rules.schools.profile(school).policyUrl:'');
+  }
+  for(const key of linkKeys)el(key).addEventListener('input',()=>{try{localStorage.setItem('generic-research-review-links:'+school,JSON.stringify(settings()));}catch{/* Storage is optional. */}});
   if(typeof Office==='undefined'){status('Install this add-in in Outlook, then open it on a request or draft.',true);return;}
-  Office.onReady(()=>{
+  Office.onReady(async()=>{
+    if(typeof ResearchSchoolPicker!=='undefined'){
+      const preference=await ResearchSchoolPicker.init('generic');if(preference.redirected)return;school=preference.school;
+    }
+    loadSchoolLinks();
+    el('cvConfirmation').hidden=!rules.schools.profile(school).cvRequired;
     item=Office.context.mailbox?.item;
     if(!item||!item.body){status('Open this add-in on an Outlook email or draft.',true);return;}
     initialId=item.itemId;mode=item.subject&&typeof item.subject.getAsync==='function'?'compose':'read';

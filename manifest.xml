@@ -18,11 +18,11 @@
   xsi:type="MailApp">
 
   <Id>4b6c2e1a-9f3d-4c7a-8e21-7c1a9f0d0001</Id>
-  <Version>1.0.1.0</Version>
+  <Version>1.1.0.0</Version>
   <ProviderName>MIT School of Engineering</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Research Pre-Check"/>
-  <Description DefaultValue="Checks proposal waiver and PI-status requests against the SOE-research rubric via Parley."/>
+  <Description DefaultValue="Review waiver and PI-status requests for your selected school or office. Defaults to SOE."/>
   <IconUrl DefaultValue="https://waivercheck.netlify.app/icons/icon-64.png"/>
   <HighResolutionIconUrl DefaultValue="https://waivercheck.netlify.app/icons/icon-128.png"/>
   <SupportUrl DefaultValue="https://waivercheck.netlify.app/"/>
@@ -44,12 +44,18 @@
         <RequestedHeight>280</RequestedHeight>
       </DesktopSettings>
     </Form>
+    <Form xsi:type="ItemEdit">
+      <DesktopSettings>
+        <SourceLocation DefaultValue="https://waivercheck.netlify.app/research-compose.html"/>
+      </DesktopSettings>
+    </Form>
   </FormSettings>
 
   <Permissions>ReadWriteItem</Permissions>
 
   <Rule xsi:type="RuleCollection" Mode="Or">
     <Rule xsi:type="ItemIs" ItemType="Message" FormType="Read"/>
+    <Rule xsi:type="ItemIs" ItemType="Message" FormType="Edit"/>
   </Rule>
 
   <DisableEntityHighlighting>false</DisableEntityHighlighting>
@@ -85,6 +91,23 @@
               </Group>
             </OfficeTab>
           </ExtensionPoint>
+          <ExtensionPoint xsi:type="MessageComposeCommandSurface">
+            <OfficeTab id="TabDefault">
+              <Group id="researchComposeGroup">
+                <Label resid="groupLabel"/>
+                <Control xsi:type="Button" id="researchComposeButton">
+                  <Label resid="composeLabel"/>
+                  <Supertip><Title resid="composeLabel"/><Description resid="composeTip"/></Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="composeIcon16"/>
+                    <bt:Image size="32" resid="composeIcon32"/>
+                    <bt:Image size="80" resid="composeIcon80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane"><SourceLocation resid="composeUrl"/></Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
         </DesktopFormFactor>
       </Host>
     </Hosts>
@@ -93,16 +116,22 @@
         <bt:Image id="icon16" DefaultValue="https://waivercheck.netlify.app/icons/icon-16.png"/>
         <bt:Image id="icon32" DefaultValue="https://waivercheck.netlify.app/icons/icon-32.png"/>
         <bt:Image id="icon80" DefaultValue="https://waivercheck.netlify.app/icons/icon-80.png"/>
+        <bt:Image id="composeIcon16" DefaultValue="https://waivercheck.netlify.app/icons/research-draft-16.png"/>
+        <bt:Image id="composeIcon32" DefaultValue="https://waivercheck.netlify.app/icons/research-draft-32.png"/>
+        <bt:Image id="composeIcon80" DefaultValue="https://waivercheck.netlify.app/icons/research-draft-80.png"/>
       </bt:Images>
       <bt:Urls>
         <bt:Url id="taskpaneUrl" DefaultValue="https://waivercheck.netlify.app/waiver.html"/>
+        <bt:Url id="composeUrl" DefaultValue="https://waivercheck.netlify.app/research-compose.html"/>
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="groupLabel" DefaultValue="Research Tools"/>
         <bt:String id="btnLabel" DefaultValue="Research Pre-Check"/>
+        <bt:String id="composeLabel" DefaultValue="Review before sending"/>
       </bt:ShortStrings>
       <bt:LongStrings>
-        <bt:String id="btnTip" DefaultValue="Check this proposal waiver or PI-status request against the SOE-research rubric."/>
+        <bt:String id="btnTip" DefaultValue="Check this request for your selected school or office. SOE is the default."/>
+        <bt:String id="composeTip" DefaultValue="Review missing information before sending, using your saved school preference."/>
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>

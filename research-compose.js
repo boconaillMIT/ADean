@@ -178,7 +178,8 @@
     status('Ready. Review the draft using the selected checklist.');
   });
   if (typeof Office === 'undefined') { status('Open this add-in while composing an email in Outlook.', true); return; }
-  Office.onReady(() => {
+  Office.onReady(async () => {
+    if (typeof ResearchSchoolPicker !== 'undefined' && (await ResearchSchoolPicker.init('soe-compose')).redirected) return;
     item = Office.context.mailbox && Office.context.mailbox.item;
     if (!item || !item.subject || typeof item.subject.getAsync !== 'function' || typeof item.body.prependAsync !== 'function') {
       status('Open a new email or reply, then launch Research Draft Review from the compose window.', true); return;

@@ -3,11 +3,11 @@
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
   xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0" xsi:type="MailApp">
   <Id>1da22b90-85d0-4c65-b71c-5d23017c6e42</Id>
-  <Version>1.0.1.0</Version>
+  <Version>1.1.0.0</Version>
   <ProviderName>MIT School of Engineering</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Research Draft Review"/>
-  <Description DefaultValue="Review proposal waiver and one-time PI-status drafts and insert prompts for missing information."/>
+  <Description DefaultValue="Review waiver and PI-status drafts for your selected school or office. Defaults to SOE."/>
   <IconUrl DefaultValue="https://waivercheck.netlify.app/icons/research-draft-64.png"/>
   <HighResolutionIconUrl DefaultValue="https://waivercheck.netlify.app/icons/research-draft-128.png"/>
   <SupportUrl DefaultValue="https://waivercheck.netlify.app/"/>

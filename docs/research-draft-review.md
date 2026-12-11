@@ -24,6 +24,12 @@ Select the fields to insert, then choose **Insert selected prompts**. Outlook pr
 
 The sender add-in uses a teal document-and-pencil icon (`icons/research-draft.svg`, with PNGs at 16, 32, 64, 80 and 128 pixels). SOE HQ Research Pre-Check retains its blue checkmark. Manifest version 1.0.1.0 points only the sender add-in to the new assets.
 
+## School selection and shared installation
+
+The original `manifest.xml` now includes both received-message and compose buttons, retains its original add-in ID, and defaults to SOE. Its pane offers SOE, SHASS, Sloan, SCC, SA&P and VPR. The choice saves in Outlook roaming settings with an account-scoped browser fallback. SOE retains its existing checks and receiver workflow. Other profiles route to the generic reviewer without Quickbase access. SHASS and VPR PI requests require CV/biosketch/résumé evidence or explicit user confirmation; files are not opened automatically. VPR's published checklist is the provisional baseline for other non-SOE schools, visibly labeled pending local confirmation. See `generic-research/README.md` for profile details.
+
+Existing installations gain the school selector when the hosted pane reloads. Updating the installed original manifest is required to add its compose button. The separate sender manifest remains supported for compatibility.
+
 ## Publish and install
 
 Deploy `research-compose.html`, `research-compose.css`, `research-compose-rules.js`, `research-compose.js`, `research-review-manifest.xml`, `icons/research-draft-*` PNGs and the updated `netlify/functions/parley-waiver-check.js` to the existing ADean/waivercheck site. The function uses the existing server-side `PARLEY_RESEARCH_API_KEY`. Install `research-review-manifest.xml` as a custom Outlook add-in for each sender (or distribute through the institution’s add-in deployment process). The new add-in has its own ID and appears in the message compose window as **Review before sending**. The recipient’s Research Pre-Check installation remains separate.

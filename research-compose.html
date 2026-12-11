@@ -7,12 +7,15 @@
   <link rel="stylesheet" href="research-compose.css">
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
   <script defer src="research-request-resources.js"></script>
+  <script defer src="research-schools.js"></script>
+  <script defer src="research-school-settings.js"></script>
   <script defer src="research-compose-rules.js"></script>
   <script defer src="research-compose.js"></script>
 </head>
 <body>
   <h1>Review before sending</h1>
   <p class="intro">Check a proposal waiver or one-time PI-status request for missing information, then add prompts to complete your draft.</p>
+  <div id="schoolPicker"></div>
   <label for="requestType">Request type</label>
   <select id="requestType">
     <option value="auto">Detect from the email</option>

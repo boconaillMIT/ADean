@@ -1,8 +1,8 @@
 (function (root, factory) {
-  const api = factory();
+  const api = factory(typeof module === 'object' && module.exports ? require('../research-schools') : root.ResearchSchools);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.GenericResearchRules = api;
-})(typeof globalThis === 'object' ? globalThis : this, function () {
+})(typeof globalThis === 'object' ? globalThis : this, function (schools) {
   'use strict';
   const fields = {
     researcher_name: ['Researcher name', 'provide the proposed PI/Co-PI’s full name'],
@@ -25,7 +25,10 @@
     dlc: ['Department / lab / center', 'identify the submitting unit'],
     ras_contact: ['RAS contact', 'name the RAS-side proposal reviewer, rather than the departmental administrator'],
     late_reason: ['Reason for waiver', 'explain why the proposal cannot meet the normal review deadline'],
-    pi_cc: ['PI on Cc', 'add the proposal PI to the actual Cc line, then check again']
+    pi_cc: ['PI on Cc', 'add the proposal PI to the actual Cc line, then check again'],
+    cv: ['Researcher CV / biosketch / résumé', 'include the researcher’s CV, biosketch or résumé; confirm it is included or paste its text for review'],
+    researcher_position: ['Researcher position', 'state the researcher’s current position or appointment'],
+    space_resources_oversight: ['Space, resources and oversight', 'confirm the conditions for space, resources and oversight have been met']
   };
   const required = {
     waiver: ['principal_investigator', 'proposal_title', 'sponsor', 'dlc', 'due_date', 'ras_contact', 'late_reason', 'pi_cc'],
@@ -54,6 +57,7 @@
     return text.split(/\r?\n/).some(line=>/^\s*(?:proposal\s+|total\s+)?budget\s*:/i.test(line) && amount.test(line));
   }
   function normalize(result, input) {
+    const school = schools.profile(input.school || 'GENERIC');
     if (!result || !Array.isArray(result.request_types) || result.request_types.some(type => !Object.hasOwn(labels,type))) throw new Error('The review response could not be read. Please try again.');
     const types = [...new Set(result.request_types)];
     const groups = [];
@@ -72,26 +76,32 @@
         if (copied(roles.department_head,cc) || (input.head_cc_confirmed === true && cc.length > 0)) data.items.endorsement = { present:true, note:'' };
       }
       const k99 = type==='one_time_pi' && k99Request(input);
+      if(type === 'one_time_pi' && school.cvRequired) {
+        const cv = data.items.cv || {};
+        const evidence = typeof cv.value === 'string' ? cv.value.trim() : '';
+        const pasted = cv.present === true && evidence.length >= 40 && (input.attachment_text || '').includes(evidence) && /curriculum\s+vitae|\bcv\b|biosketch|r[eé]sum[eé]|education|publications|professional\s+experience/i.test(input.attachment_text || '');
+        data.items.cv = {present: input.cv_provided === true || pasted, note: 'Include the researcher’s CV, biosketch or résumé. Confirm it is included or paste its text; a mention of an attachment alone does not verify it.'};
+      }
       if(k99 && category==='standard') {
         data.items.budget = {present:statedBudget(input,data.items.budget_amount),note:'Provide the proposal budget. A separate researcher effort level is not required for this K99/R00 pre-check.'};
       }
-      const items = required[category].map(key => {
+      const items = schools.checklist(required, school.id, category).map(key => {
         const item = data.items[key];
         if (!item || typeof item.present !== 'boolean') throw new Error('The review omitted a checklist item. Please try again.');
-        const [label, instruction] = k99 && key==='budget' ? ['Proposal budget','state the proposal budget'] : fields[key];
+        const [label, instruction] = (k99 || school.vprBaseline) && key==='budget' ? ['Proposal budget','state the proposal budget'] : fields[key];
         const escaped = label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
         const blank = new RegExp('^\\s*'+escaped+':\\s*(?:\\[[^\\r\\n]*\\]|TBD|TODO|\\.{3}|…)?\\s*$','im').test(input.body || '');
-        return { key,label,present:item.present && !blank, note:item.present && !blank ? '' : String(item.note || instruction).slice(0,600), prompt:label+': ['+instruction+']', actionOnly:key==='pi_cc', alreadyInserted:blank };
+        return { key,label,present:item.present && !blank, note:item.present && !blank ? '' : String(item.note || instruction).slice(0,600), prompt:label+': ['+instruction+']', actionOnly:key==='pi_cc' || key==='cv', alreadyInserted:blank };
       });
       groups.push({type,label:labels[type],category,mechanismNote:k99?'K99/R00 detected. A separate researcher effort level is not required for this pre-check. Other completeness checks still apply.':'',summary:typeof data.summary==='string'?data.summary.slice(0,1500):'',items,missing:items.filter(item => !item.present)});
     }
-    return {groups,missingCount:groups.reduce((total,g)=>total+g.missing.length,0),splitRequired:input.mode==='compose' && types.length>1};
+    return {school:school.id,policyNote:school.note,localRulesConfigured:school.localRulesConfigured,groups,missingCount:groups.reduce((total,g)=>total+g.missing.length,0),splitRequired:input.mode==='compose' && types.length>1};
   }
   function resourceLinks(groups,settings={}) {
     const output = [];
     const add = (label,url) => { if(!url)return; let parsed;try{parsed=new URL(url);}catch{throw new Error('Guidance links must be valid HTTPS URLs.');} if(parsed.protocol!=='https:')throw new Error('Guidance links must start with https://.');if(!output.some(x=>x.url===parsed.href))output.push({label,url:parsed.href}); };
     for(const group of groups.filter(group=>group.missing.length)) {
-      if(group.type==='one_time_pi'){add('PI / Co-PI guidance',settings.policyUrl);add('PI / Co-PI request template',settings.piTemplateUrl);}
+      if(group.type==='one_time_pi'){add(settings.policyLabel || 'PI / Co-PI guidance',settings.policyUrl);add('PI / Co-PI request template',settings.piTemplateUrl);}
       if(group.type==='waiver')add('Waiver request template',settings.waiverTemplateUrl);
     }
     return output;
@@ -112,5 +122,5 @@
     return prompts.join('\n\n')+resourcesText(review.groups,settings,body)+(prompts.length?'\n\n':'');
   }
   function emailHtml(text) { return '<div>'+escapeHtml(text).replace(/https:\/\/[^\s<>]+/g,url=>'<a href="'+url+'">'+url+'</a>').replace(/\r?\n/g,'<br>')+'</div>'; }
-  return {fields,required,labels,escapeHtml,copied,normalize,resourceLinks,resourcesText,missingText,summaryText,promptText,emailHtml};
+  return {schools,fields,required,labels,escapeHtml,copied,normalize,resourceLinks,resourcesText,missingText,summaryText,promptText,emailHtml};
 });

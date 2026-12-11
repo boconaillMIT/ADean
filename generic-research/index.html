@@ -5,11 +5,13 @@
   <title>Research Request Review</title>
   <link rel="stylesheet" href="review.css">
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script defer src="../research-schools.js"></script><script defer src="../research-school-settings.js"></script>
   <script defer src="rules.js"></script><script defer src="review.js"></script>
 </head>
 <body>
   <header><img src="icons/review-32.png" width="32" height="32" alt=""><h1>Research Request Review</h1></header>
   <p class="hint">Check proposal waiver and one-time PI / Co-PI requests for missing information.</p>
+  <div id="schoolPicker"></div>
   <label for="requestType">Request type</label>
   <select id="requestType"><option value="auto">Detect from the email</option><option value="waiver">Proposal waiver</option><option value="one_time_pi">One-time PI / Co-PI status</option></select>
   <label for="requesterType">PI requester category</label>
@@ -17,13 +19,17 @@
   <label for="attachmentText">Paste attachment text (optional)</label>
   <textarea id="attachmentText" rows="5" placeholder="Paste relevant text from a PDF, Word document or other attachment."></textarea>
   <p class="hint">Pasted text is included in the check. Actual attachment files are not opened automatically.</p>
+  <div id="cvConfirmation" hidden>
+    <label class="check"><input type="checkbox" id="cvProvided"> I confirm the researcher’s CV, biosketch or résumé is included with this request</label>
+    <p class="hint">Required for SHASS and VPR PI requests. You can paste the document text above instead. This confirmation does not open or verify the file’s contents.</p>
+  </div>
   <details><summary>Cc and endorsement</summary>
     <p id="ccSummary" class="hint">The check uses the email’s actual Cc line.</p>
     <label class="check"><input type="checkbox" id="headCopied"> The department / lab head is one of the Cc recipients</label>
     <p class="hint">Confirm this if their role is not clear from the request. Copying the head is sufficient for the endorsement check.</p>
   </details>
   <details><summary>Optional guidance and template links</summary>
-    <p class="hint">Add your unit’s HTTPS links. They appear in missing-information drafts. Links save only in this browser; no unit or individual is preselected.</p>
+    <p class="hint">Add your school’s HTTPS links. They appear in missing-information drafts and save separately for each school in this browser.</p>
     <label for="policyUrl">PI / Co-PI guidance</label><input id="policyUrl" type="url" placeholder="https://…">
     <label for="piTemplateUrl">PI / Co-PI request template</label><input id="piTemplateUrl" type="url" placeholder="https://…">
     <label for="waiverTemplateUrl">Waiver request template</label><input id="waiverTemplateUrl" type="url" placeholder="https://…">
@@ -38,6 +44,6 @@
     <div class="row"><button id="replyBtn">Open reply to sender</button><button id="newBtn" class="secondary">Open new email</button><button id="insertBtn" hidden>Insert missing prompts</button></div>
     <p id="actionHint" class="hint"></p>
   </section>
-  <footer>Completeness checks support human review. Your unit applies its own policies and makes approval decisions.<br><a href="manifest.xml" download>Download Outlook installation manifest</a><br><a href="Research-Request-Review.zip" download>Download source and setup ZIP</a></footer>
+  <footer>Completeness checks support human review. Your school applies its own policies and makes approval decisions.<br><a href="../manifest.xml" download>Download the shared Outlook installation manifest</a></footer>
 </body>
 </html>
