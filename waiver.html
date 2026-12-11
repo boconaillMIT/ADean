@@ -218,7 +218,9 @@
       }
       if (r.one_time_pi) {
         btns += "<button id='oReturn' class='secondary'>One-time PI: return for revision</button>" +
-                "<button id='oPlata'>One-time PI: recommend to Prof. Plata</button>";
+                (otpiType(r.one_time_pi) === "emeritus"
+                  ? "<button id='oApprove'>One-time PI: approval reply-all</button>"
+                  : "<button id='oPlata'>One-time PI: recommend to Prof. Plata</button>");
       }
       var draft = document.getElementById("draftArea");
       draft.innerHTML = btns ? ("<hr><div class='section-label'>Email actions</div>" + btns + "<div id='previewWrap'></div>") : "";
@@ -237,7 +239,8 @@
         });
         document.getElementById("piDecision").addEventListener("change", updatePiDecisionDate);
         document.getElementById("oReturn").addEventListener("click", draftOtpiReturn);
-        document.getElementById("oPlata").addEventListener("click", draftOtpiPlata);
+        if (otpiType(r.one_time_pi) === "emeritus") document.getElementById("oApprove").addEventListener("click", draftOtpiApproval);
+        else document.getElementById("oPlata").addEventListener("click", draftOtpiPlata);
         var ohb = document.getElementById("checkOtpiHistoryBtn");
         if (ohb) ohb.addEventListener("click", checkOtpiHistory);
       }
@@ -689,7 +692,8 @@
       var miss = otpiMissing(o);
       if (miss.length === 0) {
         document.getElementById("previewWrap").innerHTML =
-          "<div class='caution'>This packet appears COMPLETE - there is nothing to return for revision. If you meant to send the recommendation, use \"recommend to Prof. Plata\" instead.</div>";
+          "<div class='caution'>This packet appears COMPLETE - there is nothing to return for revision. Use " +
+          (otpiType(o) === "emeritus" ? "the approval reply-all action" : "the recommend to Prof. Plata action") + " instead.</div>";
         return;
       }
       var missing = miss.map(function (k) { return "<li>" + (OTPI_LABELS[k]||k) + "</li>"; }).join("");
@@ -699,11 +703,32 @@
       showReplyPreview(html);
     }
 
+    function draftOtpiApproval() {
+      var o = lastResult && lastResult.one_time_pi;
+      var wrap = document.getElementById("previewWrap");
+      if (!o || otpiType(o) !== "emeritus") {
+        wrap.innerHTML = "<div class='caution'>Direct approval is available for post-tenure / emeritus requests only.</div>";
+        return;
+      }
+      if (otpiMissing(o).length) {
+        wrap.innerHTML = "<div class='caution'>Required information is still missing. Use return for revision before drafting an approval.</div>";
+        return;
+      }
+      var f = o.facts || {};
+      var html = "Hi,<br><br>One-time PI/Co-PI status is approved for " + slot(f.proposed_pi, "researcher name") +
+        " for the " + slot(f.sponsor, "sponsor") + " proposal, &ldquo;" + slot(f.proposal_title, "proposal title") +
+        "&rdquo;. This approval applies to this proposal only.<br><br>Best,";
+      wrap.innerHTML = "<div class='caution'>Confirm the post-tenure / emeritus status and approval details before sending. This opens a reply-all draft; it does not send or record an approval.</div>" +
+        "<div class='preview'>" + html + "</div><button id='openBtn'>Open approval reply-all</button>";
+      document.getElementById("openBtn").addEventListener("click", function () { openReplyAll(html); });
+    }
+
     function draftOtpiPlata() {
       var o = (lastResult && lastResult.one_time_pi) || {};
       var f = o.facts || {};
       var type = otpiType(o);
       var html;
+      if (type === "emeritus") { draftOtpiApproval(); return; }
       if (type !== "standard") html = plataNonStandard(type, f);
       else if (isPostdocExc(f)) html = plataPostdocException(f);
       else html = plataStandard(f);
