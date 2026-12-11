@@ -12,7 +12,7 @@ function fixture(school='VPR',category='standard',type='one_time_pi'){
 const input=school=>({school,body:'Synthetic request for Alex Example.',mode:'compose',cc:[]});
 
 test('school choices are fixed and the existing default is SOE',()=>{
-  assert.deepEqual(schools.options,['SOE','SHASS','Sloan','SCC','SA&P','VPR']);
+  assert.deepEqual(schools.options,['SOE','SHASS','Sloan','SCC','SA&P','VPR','Provost’s Office']);
   assert.equal(schools.profile().id,'SOE');
   assert.throws(()=>schools.profile('unknown'));
   for(const category of ['standard','incoming_faculty','emeritus','waiver'])assert.deepEqual(schools.checklist(rules.required,'SOE',category),rules.required[category]);
@@ -27,7 +27,7 @@ test('CV is required for every SHASS and VPR PI category but not for waivers',()
     const waiver=rules.normalize(fixture(school,category,'waiver'),input(school));
     assert(!waiver.groups[0].items.some(field=>field.key==='cv'));
   }
-  for(const school of ['SOE','Sloan','SCC','SA&P'])assert(!schools.checklist(rules.required,school,'standard').includes('cv'));
+  for(const school of ['SOE','Sloan','SCC','SA&P','Provost’s Office'])assert(!schools.checklist(rules.required,school,'standard').includes('cv'));
 });
 
 test('CV document text counts, but a bare attachment reference or invented excerpt does not',()=>{
@@ -41,7 +41,7 @@ test('CV document text counts, but a bare attachment reference or invented excer
 });
 
 test('non-SOE schools use the VPR-based list without presenting unverified local policy as configured',()=>{
-  for(const school of ['SHASS','Sloan','SCC','SA&P','VPR']){
+  for(const school of ['SHASS','Sloan','SCC','SA&P','VPR','Provost’s Office']){
     const keys=schools.checklist(rules.required,school,'standard');
     assert(keys.includes('researcher_position'));assert(keys.includes('space_resources_oversight'));
     assert(!keys.includes('mentor_relationship'));assert(!keys.includes('research_landscape'));assert(!keys.includes('salary_support'));
@@ -76,7 +76,7 @@ function preferences(options={}){
 test('first launch keeps the SOE page and shows all school choices',async()=>{
   const h=preferences();const state=await h.picker.init('soe-compose');
   assert.equal(state.school,'SOE');assert.equal(state.redirected,false);assert.equal(h.redirects.length,0);
-  assert.equal(h.elements.schoolSelect.value,'SOE');assert.equal(h.elements.schoolSelect.children.length,6);
+  assert.equal(h.elements.schoolSelect.value,'SOE');assert.equal(h.elements.schoolSelect.children.length,7);
 });
 
 test('school preference saves through Outlook and is restored on the next launch',async()=>{

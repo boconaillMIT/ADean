@@ -4,7 +4,7 @@
   else root.ResearchSchools = schools;
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   'use strict';
-  const options = ['SOE', 'SHASS', 'Sloan', 'SCC', 'SA&P', 'VPR'];
+  const options = ['SOE', 'SHASS', 'Sloan', 'SCC', 'SA&P', 'VPR', 'Provost’s Office'];
   const vprPolicy = 'https://research.mit.edu/research-policies-and-procedures/policies-and-procedures-vpr-units/requesting-principal-and-other';
   function valid(id) { return options.includes(id); }
   function profile(id = 'SOE') {

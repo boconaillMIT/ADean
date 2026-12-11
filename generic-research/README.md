@@ -1,6 +1,6 @@
 # Research Request Review — shareable MIT-unit edition
 
-The original Research Pre-Check manifest now supports both received-email and draft review with one saved school preference. SOE is the default; SHASS, Sloan, SCC, SA&P and VPR can be selected in the pane. Existing SOE pages retain their original workflow. Other schools use this general reviewer, which does not access Quickbase or preselect routing recipients.
+The original Research Pre-Check manifest now supports both received-email and draft review with one saved school preference. SOE is the default; SHASS, Sloan, SCC, SA&P, VPR and Provost’s Office can be selected in the pane. Existing SOE pages retain their original workflow. Other schools use this general reviewer, which does not access Quickbase or preselect routing recipients.
 
 ## Install and share
 
@@ -25,9 +25,9 @@ There are no named approvers, fixed individual recipients, fixed routing mailbox
 
 School preferences save per user/add-in in Outlook roaming settings, with an account-scoped browser fallback when roaming storage is unavailable. A failed roaming save uses the pending device preference rather than silently reverting to the older Outlook choice. SOE requires no initial selection. School changes route to the appropriate page and discard previous review results.
 
-SHASS and VPR PI-status requests require a CV, biosketch or résumé. Users may explicitly confirm that the document is included or paste the document text. The checker does not open or verify file contents. A reference to an attachment alone does not verify it. CVs are not required by this feature for waivers, SOE, Sloan, SCC or SA&P. VPR's configured PI list also checks the researcher's position and a statement covering space, resources and oversight. Source: https://research.mit.edu/research-policies-and-procedures/policies-and-procedures-vpr-units/requesting-principal-and-other (checked December 11, 2026). SHASS's CV requirement was supplied by the user.
+SHASS and VPR PI-status requests require a CV, biosketch or résumé. Users may explicitly confirm that the document is included or paste the document text. The checker does not open or verify file contents. A reference to an attachment alone does not verify it. CVs are not required by this feature for waivers, SOE, Sloan, SCC, SA&P or Provost’s Office. VPR's configured PI list also checks the researcher's position and a statement covering space, resources and oversight. Source: https://research.mit.edu/research-policies-and-procedures/policies-and-procedures-vpr-units/requesting-principal-and-other (checked December 11, 2026). SHASS's CV requirement was supplied by the user.
 
-SHASS, Sloan, SCC and SA&P use the VPR checklist as a provisional baseline, with a visible notice to confirm their local requirements. CV evidence is mandatory only for the confirmed SHASS and VPR profiles. These are not claims that every school has identical policies. Add future local rules centrally in `research-schools.js` and corresponding extraction fields in `generic-research/rules.js`.
+SHASS, Sloan, SCC, SA&P and Provost’s Office use the VPR checklist as a provisional baseline, with a visible notice to confirm their local requirements. CV evidence is mandatory only for the confirmed SHASS and VPR profiles. These are not claims that every school has identical policies. Add future local rules centrally in `research-schools.js` and corresponding extraction fields in `generic-research/rules.js`.
 
 Optional PI guidance, PI template and waiver template URLs save separately per school in the browser. Non-SOE schools start with the public VPR guidance link, labeled as reference guidance where local applicability is unconfirmed. No SOE policy/template links or named approvers are carried into another school's review.
 
