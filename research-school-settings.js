@@ -1,6 +1,8 @@
 /* global Office, ResearchSchools */
 (function (root) {
   'use strict';
+  // Trial rollback: set false to restore SOE-only panes, ignoring saved school choices.
+  const schoolSelectionEnabled = true;
   const settingName = 'researchReviewSchool';
   function localKey() {
     const account = root.Office?.context?.mailbox?.userProfile?.emailAddress || 'this-profile';
@@ -47,7 +49,7 @@
     const mode = item?.subject && typeof item.subject.getAsync === 'function' ? 'compose' : 'read';
     let explicit;
     try { explicit = new URL(root.location.href).searchParams.get('school'); } catch { /* A normal launch has no explicit override. */ }
-    const school = ResearchSchools.valid(explicit) ? explicit : load();
+    const school = schoolSelectionEnabled ? (ResearchSchools.valid(explicit) ? explicit : load()) : 'SOE';
     const targetPage = school === 'SOE' ? 'soe-' + mode : 'generic';
     if (page !== targetPage) {
       root.location.replace(destination(school, mode));
@@ -56,18 +58,23 @@
     const container = root.document.getElementById('schoolPicker');
     if (container) {
       container.replaceChildren();
+      if (!schoolSelectionEnabled) return { school, redirected: false };
+      container.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin:0 0 8px;font-size:12px;color:var(--muted,#666)';
       const label = root.document.createElement('label'); label.htmlFor = 'schoolSelect'; label.textContent = 'School / office';
+      label.style.cssText = 'margin:0;font-size:12px;font-weight:normal';
       const select = root.document.createElement('select'); select.id = 'schoolSelect';
-      select.style.cssText = 'width:100%;padding:8px;font:inherit;color:inherit;background:var(--wash,var(--bg,#fff));border:1px solid var(--line,#d6dbe1);border-radius:4px;margin:5px 0';
+      select.style.cssText = 'width:auto;max-width:100%;min-height:28px;padding:3px 22px 3px 6px;font:inherit;color:var(--fg,inherit);background:var(--bg,#fff);border:1px solid var(--line,#d6dbe1);border-radius:4px;margin:0';
       for (const id of ResearchSchools.options) {
         const option = root.document.createElement('option'); option.value = id; option.textContent = id === 'SOE' ? 'SOE (default)' : id; select.appendChild(option);
       }
       select.value = school;
       const note = root.document.createElement('p'); note.className = 'hint'; note.textContent = ResearchSchools.profile(school).note;
+      note.hidden = school === 'SOE'; note.style.cssText = 'flex-basis:100%;margin:2px 0 0;font-size:12px';
       const feedback = root.document.createElement('p'); feedback.className = 'hint'; feedback.setAttribute('role', 'status');
+      feedback.hidden = true; feedback.style.cssText = 'flex-basis:100%;margin:2px 0 0;font-size:12px';
       select.addEventListener('change', async () => {
         const selected = select.value;
-        select.disabled = true; feedback.textContent = 'Saving your school preference…';
+        select.disabled = true; feedback.hidden = false; feedback.textContent = 'Saving your school preference…';
         try {
           const result = await save(selected);
           feedback.textContent = result.roaming ? 'School preference saved in Outlook.' : 'School preference saved on this device.';

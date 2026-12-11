@@ -67,7 +67,9 @@ function preferences(options={}){
     location:{href:options.url||'https://waivercheck.netlify.app/research-compose.html',replace:url=>redirects.push(url)},
     localStorage:{getItem:key=>values.get(key)||null,setItem:(key,value)=>{if(options.storageFails)throw Error('Storage blocked');values.set(key,value);},removeItem:key=>values.delete(key)},
     Office:{AsyncResultStatus:{Succeeded:'ok'},context:{mailbox:{userProfile:{emailAddress:options.account||'a@example.test'},item:{subject:options.mode==='read'?'Received subject':{getAsync(){}}}},...(options.noRoaming?{}:{roamingSettings:{get:key=>saved[key],set:(key,value)=>{saved[key]=value;},saveAsync:cb=>cb(options.roamingFails?{status:'failed',error:{message:'Sync unavailable'}}:{status:'ok'})}})}}};
-  vm.runInNewContext(fs.readFileSync(require.resolve('../research-school-settings'),'utf8'),context);
+  let source=fs.readFileSync(require.resolve('../research-school-settings'),'utf8');
+  if(options.selectionDisabled)source=source.replace('const schoolSelectionEnabled = true;', 'const schoolSelectionEnabled = false;');
+  vm.runInNewContext(source,context);
   return{picker:context.ResearchSchoolPicker,context,elements,redirects,saved,values};
 }
 
@@ -81,6 +83,13 @@ test('school preference saves through Outlook and is restored on the next launch
   const h=preferences();await h.picker.save('SHASS');assert.equal(h.saved.researchReviewSchool,'SHASS');
   const again=preferences({roaming:h.saved,storage:h.values});assert.equal(again.picker.load(),'SHASS');
   await again.picker.init('soe-compose');assert.equal(again.redirects[0],'/generic-research/index.html?school=SHASS');
+});
+
+test('trial rollback restores the original SOE pane even with a saved or explicit other school',async()=>{
+  const h=preferences({selectionDisabled:true,roaming:{researchReviewSchool:'VPR'},url:'https://waivercheck.netlify.app/waiver.html?school=SHASS',mode:'read'});
+  const state=await h.picker.init('soe-read');assert.equal(state.school,'SOE');assert.equal(state.redirected,false);assert.equal(h.elements.schoolSelect,undefined);
+  const other=preferences({selectionDisabled:true,roaming:{researchReviewSchool:'VPR'},mode:'read'});
+  await other.picker.init('generic');assert.equal(other.redirects[0],'/waiver.html');
 });
 
 test('changing the picker saves and routes without changing another user’s default',async()=>{
