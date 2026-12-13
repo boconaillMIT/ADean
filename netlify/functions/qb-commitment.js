@@ -1,3 +1,4 @@
+const {findMatches,issueReview,validReview}=require('./lib/commitment-duplicates');
 /*
   qb-commitment.js
   Netlify function (POST) for the Commitments table (bs2metn5i).
@@ -6,10 +7,13 @@
         -> { choices: { "<fieldId>": [allowed values] } } for the multiple-choice fields,
            so the pane can fill dropdowns and Parley can be held to real values.
 
-    { mode: "create", values: {...}, force?: true, attachment?: { fileName, data(base64) } }
-        -> creates one Commitment record. Unless force is true, first checks for an
-           existing record with the same person + commitment name and, if found,
-           returns { duplicate: true, recordId } instead of creating another. Only the name is required (a commitment can be for a project, not a person).
+    { mode: "check", values: {...}, sourceText?: "..." }
+        -> reads all existing commitments and returns likely matches, reasons and record links.
+    { mode: "create", values: {...}, sourceText?: "...", force?: true, reviewToken?: "...", attachment?: {...} }
+        -> always rechecks before creating. Similar names, recipient/email mentions and
+           department+amount matches require an explicit reviewed override. A signed ten-minute
+           review token is bound to proposed values and current candidates; force alone cannot bypass.
+           Lookup failure or incomplete pagination prevents creation. Existing rows are never edited.
 
   TOKEN: this table's ID starts with "br" (the Waiver/PI Status tables start with "bss"),
   so it is probably in a different QuickBase app. Set QB_FINANCE_TOKEN in Netlify env
@@ -35,7 +39,7 @@ function qbHeaders() {
     "Content-Type": "application/json"
   };
 }
-function json(status, obj) { return { statusCode: status, body: JSON.stringify(obj) }; }
+function json(status, obj) { return { statusCode: status, headers: {"Content-Type":"application/json","Cache-Control":"no-store"}, body: JSON.stringify(obj) }; }
 
 exports.handler = async function (event) {
   if (event.httpMethod !== "POST") return json(405, { error: "Method Not Allowed" });
@@ -45,10 +49,10 @@ exports.handler = async function (event) {
 
   try {
     if (body.mode === "choices") return await getChoices();
-    if (body.mode === "create") return await createCommitment(body.values || {}, !!body.force, body.attachment || null);
-    return json(400, { error: "mode must be 'choices' or 'create'" });
+    if (body.mode === "check" || body.mode === "create") return await createCommitment(body.values || {}, body.force === true, body.attachment || null, body);
+    return json(400, { error: "mode must be 'choices', 'check' or 'create'" });
   } catch (err) {
-    console.error("qb-commitment failed:", err);
+    console.error("qb-commitment failed; no successful creation confirmed");
     return json(500, { error: String(err.message || err) });
   }
 };
@@ -64,7 +68,10 @@ async function getChoices() {
   return json(200, { choices: choices });
 }
 
-async function createCommitment(values, force, attachment) {
+async function createCommitment(values, force, attachment, request = {}) {
+  const key=process.env.QB_FINANCE_TOKEN||process.env.QB_RESEARCH_TOKEN;
+  if(!key)throw Error("QuickBase finance access is not configured.");
+  const sourceText=String(request.sourceText||"").slice(0,50000);
   const rec = {};
   Object.keys(F).forEach(function (k) {
     let v = values[k];
@@ -88,26 +95,22 @@ async function createCommitment(values, force, attachment) {
     rec[ATTACHMENT_FIELD] = { value: { fileName: String(attachment.fileName), data: String(attachment.data) } };
   }
 
-  if (!force) {
-    const esc = function (s) { return String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); };
-    const q = await fetch("https://api.quickbase.com/v1/records/query", {
-      method: "POST",
-      headers: qbHeaders(),
-      body: JSON.stringify({
-        from: TABLE_ID,
-        select: [3],
-        where: (rec[F.person] ? "{" + F.person + ".EX.'" + esc(rec[F.person].value) + "'}AND" : "") +
-               "{" + F.name + ".EX.'" + esc(rec[F.name].value) + "'}"
-      })
-    });
-    if (q.ok) {
-      const d = await q.json();
-      if ((d.data || []).length) {
-        const id = d.data[0]["3"].value;
-        return json(200, { duplicate: true, recordId: id, url: "https://" + REALM + "/db/" + TABLE_ID + "?a=dr&rid=" + id });
-      }
-    }
+  // Always read current candidates, including when an older client sends force:true.
+  const rows=[];let skip=0;
+  for(let page=0;;page++){
+    if(page>=200)throw Error('Existing commitment check is too large. Nothing was created.');
+    const q=await fetch('https://api.quickbase.com/v1/records/query',{method:'POST',headers:qbHeaders(),body:JSON.stringify({from:TABLE_ID,select:[3,6,11,12,14,26,28],options:{skip,top:500},sortBy:[{fieldId:3,order:'ASC'}]}),signal:AbortSignal.timeout(20000)});
+    if(!q.ok)throw Error('Could not check existing commitments. Nothing was created. Please try again.');
+    const data=await q.json();if(!Array.isArray(data.data))throw Error('Invalid existing commitment check. Nothing was created.');
+    const total=data.metadata?.totalRecords;if(!Number.isSafeInteger(total)||total<0)throw Error('Incomplete existing commitment check. Nothing was created.');
+    rows.push(...data.data);skip+=data.data.length;if(skip===total)break;if(skip>total||!data.data.length)throw Error('Incomplete existing commitment check. Nothing was created.');
   }
+  if(new Set(rows.map(r=>r[3]?.value)).size!==rows.length)throw Error('Existing commitment check changed during loading. Please retry.');
+  const matches=findMatches(values,rows,sourceText);
+  const response={duplicate:matches.length>0,matches,reviewToken:matches.length?issueReview(values,matches,sourceText,key):null};
+  if(matches.length){response.recordId=matches[0].recordId;response.url=matches[0].url;}
+  if(request.mode==='check')return json(200,response);
+  if(matches.length&&!(force&&validReview(request.reviewToken,values,matches,sourceText,key)))return json(200,response);
 
   const r = await fetch("https://api.quickbase.com/v1/records", {
     method: "POST",

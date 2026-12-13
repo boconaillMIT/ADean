@@ -37,7 +37,7 @@
   </style>
 </head>
 <body>
-  <h1>Email to Commitment <span style="color:var(--muted);font-size:11px;font-weight:normal;">v2026-09-28c</span></h1>
+  <h1>Email to Commitment <span style="color:var(--muted);font-size:11px;font-weight:normal;">v2026-12-13</span></h1>
   <div class="hint">Reads the open email and proposes a Commitment record. Anything the email didn't state is left blank and highlighted.</div>
   <button id="extractBtn" disabled>Extract from this email</button>
   <div id="status">Loading...</div>
@@ -72,6 +72,7 @@
                         "31":"inOut", "26":"status", "16":"type" };
     var FIELD_KEYS = ["name","person","department","fyStart","years","dateCommitted","amount","status",
                       "type","inOut","generalCategory","detailedCategory","adminContact","notes"];
+    var sourceText = "", reviewToken = null, creating = false;
     var choices = {};   // keyed by field key, e.g. choices.department = [...]
     var localFlags = [];
 
@@ -91,7 +92,7 @@
     });
 
     function setStatus(m) { document.getElementById("status").textContent = m; }
-    function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { "&":"&amp;", "<":"&lt;", ">":"&gt;" }[c]; }); }
+    function esc(s) { return String(s).replace(/[&<>"']/g, function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
 
     function loadChoices() {
       return fetch(FUNC_QB, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ mode:"choices" }) })
@@ -119,9 +120,11 @@
       var item = Office.context.mailbox.item;
       var created = item.dateTimeCreated ? localDate(new Date(item.dateTimeCreated)) : "";
       document.getElementById("createResult").innerHTML = "";
+      reviewToken = null; sourceText = "";
       setStatus("Reading email...");
       item.body.getAsync(Office.CoercionType.Text, function (res) {
         if (res.status !== Office.AsyncResultStatus.Succeeded) { setStatus("Could not read the email body: " + res.error.message); return; }
+        sourceText = ((item.subject || "") + "\n" + (res.value || "")).slice(0,50000);
         setStatus("Asking Parley to propose a commitment...");
         var idChoices = {};
         Object.keys(CHOICE_KEYS).forEach(function (id) { idChoices[id] = choices[CHOICE_KEYS[id]] || []; });
@@ -157,9 +160,11 @@
       var box = document.getElementById("flags");
       box.innerHTML = flags.concat(localFlags).map(function (f) { return "<div class='flag warn'>\u26A0 " + esc(f) + "</div>"; }).join("");
       document.getElementById("formWrap").style.display = "block";
+      if(values.name) checkExisting();
     }
 
     function markNeeds(k) {
+      reviewToken = null;
       var el = document.getElementById("f_" + k);
       el.classList.toggle("needs", String(el.value).trim() === "");
     }
@@ -200,34 +205,46 @@
       });
     }
 
+    function showMatches(data, out) {
+      reviewToken=data.reviewToken;
+      var matches=data.matches||[], list=matches.slice(0,20).map(function(m){return "<li><a href='"+esc(m.url)+"' target='_blank' rel='noopener noreferrer'>#"+esc(m.recordId)+" — "+esc(m.name)+"</a><br>"+esc([m.person,m.department,m.fy,m.status,m.amount==null?'Amount blank':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(m.amount)].filter(Boolean).join(' · '))+"<br>"+esc(m.reasons.join('; '))+"</li>";}).join('');
+      out.innerHTML="<div class='flag warn'><strong>Possible existing commitments</strong><p>Review these before creating another. No new record has been created.</p><ul>"+list+"</ul>"+(matches.length>20?"<p>Showing the first 20 of "+matches.length+" possible matches. Refine the details to narrow the check.</p>":"")+"</div><button id='forceBtn' class='secondary'>These are different commitments — create a new one</button>";
+      document.getElementById('forceBtn').addEventListener('click',function(){createCommitment(true);});
+    }
+    function checkExisting(){
+      var out=document.getElementById('createResult');out.innerHTML="<div class='hint'>Checking existing QuickBase commitments...</div>";
+      return fetch(FUNC_QB,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'check',values:collect(),sourceText:sourceText})}).then(function(r){return r.json().then(function(d){if(!r.ok)throw Error(d.error||'Check failed');return d;});}).then(function(d){if(d.duplicate)showMatches(d,out);else out.innerHTML="<div class='hint'>No likely matches found. Creation will check again before saving.</div>";}).catch(function(e){out.innerHTML="<div class='flag bad'>"+esc(e.message)+" Creation requires a successful check.</div>";});
+    }
     function createCommitment(force) {
+      if(creating)return;
       var out = document.getElementById("createResult"), v = collect();
       if (!v.name.trim()) {
         out.innerHTML = "<div class='flag bad'>A commitment name is required before creating.</div>"; return;
       }
-      out.innerHTML = "<div class='flag warn'>Creating in QuickBase...</div>";
+      creating=true; document.getElementById("createBtn").disabled=true;
+      out.innerHTML = "<div class='flag warn'>Checking existing commitments before saving...</div>";
       var wantEml = document.getElementById("attachEml").checked;
       var proceed = function (attachment, note) { postCreate(v, force, attachment, note, out); };
       if (wantEml) getEml(proceed); else proceed(null, null);
     }
 
     function postCreate(v, force, attachment, note, out) {
-      var payload = { mode:"create", values:v, force:force };
+      var payload = { mode:"create", values:v, force:force, reviewToken:reviewToken, sourceText:sourceText };
       if (attachment) payload.attachment = attachment;
       fetch(FUNC_QB, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(payload) })
         .then(function (r) { return r.text().then(function (t) { var d; try { d = JSON.parse(t); } catch (e) { d = { error: t.slice(0, 200) }; } return { ok:r.ok, d:d }; }); })
         .then(function (x) {
           if (!x.ok) { out.innerHTML = "<div class='flag bad'>Could not create: " + esc(x.d.error || "request failed") + "</div>"; return; }
           if (x.d.duplicate) {
-            out.innerHTML = "<div class='flag warn'>A commitment with this name already exists (<a href='" + esc(x.d.url) + "' target='_blank'>open it</a>).</div>" +
-              "<button id='forceBtn' class='secondary'>Create anyway</button>";
-            document.getElementById("forceBtn").addEventListener("click", function () { createCommitment(true); });
+            showMatches(x.d,out);
             return;
           }
+          if(!x.d.created)throw Error("Creation was not confirmed. Check QuickBase before retrying.");
           out.innerHTML = "<div class='flag ok'>Created commitment #" + esc(x.d.recordId) + (attachment ? " with the email attached" : "") + ". <a href='" + esc(x.d.url) + "' target='_blank'>Open the record</a> and use Add Payment there to enter the payment schedule.</div>" +
             (note ? "<div class='flag warn'>" + esc(note) + "</div>" : "");
         })
-        .catch(function (e) { out.innerHTML = "<div class='flag bad'>Request failed: " + esc(String(e)) + "</div>"; });
+        .catch(function (e) { out.innerHTML = "<div class='flag bad'>Request failed: " + esc(String(e)) + "</div>"; })
+        .finally(function(){creating=false;document.getElementById("createBtn").disabled=false;});
     }
   </script>
 </body>
