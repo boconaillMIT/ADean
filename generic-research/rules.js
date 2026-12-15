@@ -107,7 +107,7 @@
     return output;
   }
   function resourcesText(groups,settings,existing='') {
-    const links=resourceLinks(groups,settings).filter(link=>!existing.includes(link.url));
+    const links=resourceLinks(groups,settings).filter(link=>!existing.includes(link.url)&&!existing.includes(escapeHtml(link.url)));
     return links.length ? '\n\nHelpful resources:\n'+links.map(link=>link.label+':\n'+link.url).join('\n\n') : '';
   }
   function missingText(review,settings) {
@@ -121,6 +121,18 @@
     const prompts=[...new Set(review.groups.flatMap(group=>group.missing.filter(item=>!item.actionOnly&&!item.alreadyInserted).map(item=>item.prompt)))];
     return prompts.join('\n\n')+resourcesText(review.groups,settings,body)+(prompts.length?'\n\n':'');
   }
-  function emailHtml(text) { return '<div>'+escapeHtml(text).replace(/https:\/\/[^\s<>]+/g,url=>'<a href="'+url+'">'+url+'</a>').replace(/\r?\n/g,'<br>')+'</div>'; }
+  function emailHtml(text, links = []) {
+    const source=String(text).replace(/\r\n/g,'\n');
+    let output='',last=0;
+    const formatted=value=>escapeHtml(value).replace(/\n/g,'<br>');
+    for(const match of source.matchAll(/https:\/\/[^\s<>]+/g)) {
+      const url=match[0],link=links.find(link=>link.url===url);
+      let before=source.slice(last,match.index);
+      if(link && before.endsWith(link.label+':\n'))before=before.slice(0,-(link.label.length+2));
+      output+=formatted(before)+'<a href="'+escapeHtml(url)+'">'+escapeHtml(link?link.label:url)+'</a>';
+      last=match.index+url.length;
+    }
+    return '<div>'+output+formatted(source.slice(last))+'</div>';
+  }
   return {schools,fields,required,labels,escapeHtml,copied,normalize,resourceLinks,resourcesText,missingText,summaryText,promptText,emailHtml};
 });

@@ -40,3 +40,7 @@ For the school-aware edition, deploy the complete reviewed source tree, includin
 Replace `https://waivercheck.netlify.app` in every manifest URL with your HTTPS host. Use a new add-in GUID if your independently hosted copy should install alongside this one. Do not deploy this package over an unrelated site's configuration without adapting it.
 
 The isolated generic backend calls only MIT Parley. Source tests use synthetic data and mocked services.
+
+## Embedded links
+
+Configured guidance and template links use clickable document titles in the live email preview and in reply, new-email and HTML compose drafts. The editable text box retains URLs for editing. Existing links in compose drafts are checked to avoid inserting duplicates. Plain-text emails retain readable URLs; use HTML email format for embedded links.

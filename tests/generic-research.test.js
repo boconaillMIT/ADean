@@ -118,3 +118,29 @@ test('ordinary PI requests and waivers retain their original checklist',()=>{
   const waiver=rules.normalize(fixture('waiver'),k99Input());
   assert.equal(waiver.groups[0].mechanismNote,'');
 });
+
+
+test('configured guidance and template URLs become embedded document titles',()=>{
+  const review=rules.normalize(fixture('one_time_pi','standard',['career_trajectory']),input());
+  const settings={policyUrl:'https://example.test/policy?tab=one&view=full',piTemplateUrl:'https://example.test/template#section'};
+  const links=rules.resourceLinks(review.groups,settings);
+  const html=rules.emailHtml(rules.missingText(review,settings),links);
+  assert.match(html,/<a href="https:\/\/example.test\/policy\?tab=one&amp;view=full">PI \/ Co-PI guidance<\/a>/);
+  assert.match(html,/<a href="https:\/\/example.test\/template#section">PI \/ Co-PI request template<\/a>/);
+  assert.doesNotMatch(html,/guidance:<br>/);
+  assert.equal(rules.promptText(review,settings,html).includes('Helpful resources:'),false);
+});
+test('waiver links, edited text, CRLF and unconfigured URLs preserve their destinations',()=>{
+  const group={type:'waiver',missing:[{}]};
+  const links=rules.resourceLinks([group],{waiverTemplateUrl:'https://example.test/waiver'});
+  const html=rules.emailHtml('My edited introduction.\r\nWaiver request template:\r\nhttps://example.test/waiver\r\nhttps://other.test/untouched',links);
+  assert.match(html,/My edited introduction/);
+  assert.match(html,/<a href="https:\/\/example.test\/waiver">Waiver request template<\/a>/);
+  assert.match(html,/<a href="https:\/\/other.test\/untouched">https:\/\/other.test\/untouched<\/a>/);
+});
+test('link rendering escapes user text, labels and URL attributes',()=>{
+  const url='https://example.test/?x="unsafe"&y=one';
+  const html=rules.emailHtml('<img src=x onerror=alert(1)> '+url,[{url,label:'<script>unsafe</script>'}]);
+  assert.doesNotMatch(html,/<img|<script>|href="[^"]*"unsafe/);
+  assert.match(html,/&lt;img/);assert.match(html,/&lt;script&gt;/);assert.match(html,/&quot;unsafe&quot;&amp;y=one/);
+});
