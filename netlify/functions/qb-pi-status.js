@@ -42,7 +42,7 @@ exports.handler = async event => {
   const parts = text(v.researcher).split(',').map(clean);
   const first = clean(v.firstName) || (parts.length === 2 ? parts[1] : '');
   const last = clean(v.lastName) || (parts.length === 2 ? parts[0] : '');
-  if (!first || !last || /[,;()]/.test(first + last)) return reply(400, { error: 'Provide the researcher first and last names, preserving compound names.' });
+  if (!first || !last || /[,;()]/.test(first + last) || parts.length > 2 || /[;()]/.test(text(v.researcher))) return reply(400, { error: 'Provide the researcher first and last names, preserving compound names.' });
   if (parts.length === 2 && (parts[0].toLowerCase() !== last.toLowerCase() || parts[1].toLowerCase() !== first.toLowerCase())) return reply(400, { error: 'The combined researcher name does not match the first and last names. Review the name fields.' });
   v.researcher = last + ', ' + first; v.firstName = first; v.lastName = last;
   if (text(v.mentor) !== 'N/A' && !/^[^,;()]+, [^,;()]+$/.test(text(v.mentor))) return reply(400, { error: 'Use Lastname, Firstname for the lead PI or mentor. Put co-PIs and other annotations in Detailed notes.' });

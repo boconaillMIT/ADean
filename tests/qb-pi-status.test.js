@@ -160,7 +160,7 @@ test('a changed existing record, multiple matches or missing names cannot write'
   const h=harness([{body:{data:[{3:{value:55},2:{value:'new-revision'}}]}}]);
   assert.equal((await h.post(request({confirmedRecordId:55,confirmedRevision:'old-revision'}))).updateConfirmationRequired,true);assert.equal(h.calls.length,1);
   const many=harness([{body:{data:[{3:{value:55}},{3:{value:56}}]}}]);assert.equal((await many.post()).status,409);assert.equal(many.calls.length,1);
-  for(const overrides of [{researcher:'Alex Example',firstName:'',lastName:''},{firstName:'Different'},{mentor:'Pat Mentor; co-PI Alex Example'}]) {
+  for(const overrides of [{researcher:'Alex Example',firstName:'',lastName:''},{firstName:'Different'},{researcher:'Example, Alex; Co-PI: Other, Jamie'},{researcher:'Example, Alex (NO MIT APPOINTMENT)'},{mentor:'Pat Mentor; co-PI Alex Example'}]) {
     const invalid=harness();assert.equal((await invalid.post(request(overrides))).status,400);assert.equal(invalid.calls.length,0);
   }
 });
