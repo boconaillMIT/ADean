@@ -26,8 +26,8 @@
     const selected = forTypes(types, existingText);
     return selected.length ? 'Helpful resources:\n' + selected.map(link => link.label + ':\n' + link.url).join('\n\n') : '';
   }
-  function html(types) {
-    const selected = forTypes(types);
+  function html(types, existingText = '') {
+    const selected = forTypes(types, existingText);
     return selected.length ? '<p>Helpful resources:</p><ul>' + selected.map(link => '<li><a href="' + link.url + '">' + link.label + '</a></li>').join('') + '</ul>' : '';
   }
   return { forTypes, text, html };

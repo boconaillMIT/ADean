@@ -43,3 +43,7 @@ Tests use synthetic drafts and mocked Office/Parley calls. They cover checklist 
 ## DLC installation name
 
 The separate sender manifest is named **Research Pre-Check (DLC)** in Outlook and on its compose button. Version 1.1.0.1 preserves sender add-in ID `1da22b90-85d0-4c65-b71c-5d23017c6e42` and its teal document-and-pencil icon. Install `research-review-manifest.xml` to restore the DLC sender add-in without replacing the School reviewer.
+
+## Embedded resource links
+
+The sender preview and inserted HTML email content use clickable document titles for helpful resources. Draft HTML is checked locally to avoid duplicating links whose URLs are hidden behind a title. Only the plain-text draft is sent for review. Plain-text emails retain readable URLs; use HTML email format for embedded links. Existing email content and signatures are preserved by prepending.

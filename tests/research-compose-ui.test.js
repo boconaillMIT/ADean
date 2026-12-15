@@ -8,8 +8,13 @@ const source = fs.readFileSync(require.resolve('../research-compose.js'), 'utf8'
 function harness() {
   const elements = {}, calls = [], inserts = [];
   let subject = 'PI-status request', body = 'Synthetic current request\n\nOriginal signature', ready, insertFailure = false, onFetch, cc = [], detectedType = 'one_time_pi', ccFailure = false;
+  const escape = text => text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const plain = text => text.replace(/<\/p>/g,'\n\n').replace(/<\/li>/g,'\n').replace(/<br\s*\/?>/g,'\n').replace(/<[^>]*>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&').trimStart();
+  let htmlBody=escape(body), bodyFormat='html';
   class Element {
     constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.disabled = false; this.hidden = false; this.value = ''; }
+    set innerHTML(value) { this.html=value; this.text=plain(value); }
+    get innerHTML() { return this.html || ""; }
     set textContent(value) { this.text = value; this.children = []; }
     get textContent() { return this.text || ''; }
     replaceChildren(...children) { this.children = children; this.text = ''; }
@@ -20,15 +25,16 @@ function harness() {
   function get(id) { return elements[id] ||= new Element('div'); }
   get('requestType').value = 'one_time_pi'; get('requesterType').value = 'standard';
   const item = { subject: { getAsync: cb => cb({ status: 'ok', value: subject }) }, cc: { getAsync: cb => cb(ccFailure ? { status: 'failed', error: { message: 'Cc unavailable' } } : { status: 'ok', value: cc }) }, body: {
-    getAsync: (format, cb) => cb({ status: 'ok', value: body }),
+    getAsync: (format, cb) => cb({ status: 'ok', value: format==='html' ? htmlBody : body }),
+    getTypeAsync: cb => cb({status:'ok',value:bodyFormat}),
     prependAsync: (text, options, cb) => {
       if (insertFailure) { cb({ status: 'failed', error: { message: 'Insertion failed' } }); return; }
-      inserts.push({ text, options }); body = text + body; cb({ status: 'ok' });
+      inserts.push({ text, options }); htmlBody = (options.coercionType==='html' ? text : escape(text)) + htmlBody; body = (options.coercionType==='html' ? plain(text) : text) + body; cb({ status: 'ok' });
     }
   } };
   const context = { ResearchDraftRules: rules, AbortController, setTimeout, clearTimeout,
     document: { getElementById: get, createElement: tag => new Element(tag) },
-    Office: { onReady: fn => { ready = fn; }, AsyncResultStatus: { Succeeded: 'ok' }, CoercionType: { Text: 'text' }, context: { mailbox: { item } } },
+    Office: { onReady: fn => { ready = fn; }, AsyncResultStatus: { Succeeded: 'ok' }, CoercionType: { Text: 'text', Html:'html' }, context: { mailbox: { item } } },
     fetch: async (url, init) => {
       calls.push({ url, body: JSON.parse(init.body) }); if (onFetch) onFetch();
       const result = { request_types: rules.typesFor(get('requestType').value === 'auto' ? detectedType : get('requestType').value) };
@@ -40,8 +46,8 @@ function harness() {
     }
   };
   vm.runInNewContext(source, context); ready();
-  return { elements, calls, inserts, context, body: () => body,
-    changeBody: text => { body = text; }, changeCc: list => { cc = list; }, detectType: type => { detectedType = type; }, failCc: () => { ccFailure = true; }, failInsert: flag => { insertFailure = flag; }, duringFetch: fn => { onFetch = fn; },
+  return { elements, calls, inserts, context, body: () => body, htmlBody:()=>htmlBody, setFormat: format=>{bodyFormat=format;}, changeHtml:html=>{htmlBody=html;},
+    changeBody: text => { body = text; htmlBody=escape(text); }, changeCc: list => { cc = list; }, detectType: type => { detectedType = type; }, failCc: () => { ccFailure = true; }, failInsert: flag => { insertFailure = flag; }, duringFetch: fn => { onFetch = fn; },
     review: () => get('reviewBtn').trigger('click'), insert: () => get('insertBtn').trigger('click') };
 }
 
@@ -54,7 +60,7 @@ test('review is read-only; explicit insertion preserves original text and signat
   assert.match(h.elements.preview.textContent, /Career Trajectory:/);
   await h.insert();
   assert.equal(h.inserts.length, 1);
-  assert.equal(h.inserts[0].options.coercionType, 'text');
+  assert.equal(h.inserts[0].options.coercionType, 'html');
   assert(h.body().endsWith(original));
   assert.equal(h.elements.insertBtn.disabled, true);
   await h.insert(); assert.equal(h.inserts.length, 1);
@@ -138,11 +144,11 @@ test('insertion rechecks attachment text even when no input event fired', async 
 test('sender preview and inserted text end with PI failure resources and do not duplicate them', async () => {
   const h = harness(); await h.review();
   assert.match(h.elements.preview.textContent, /Helpful resources:/);
-  assert.match(h.elements.preview.textContent, /18k6KYQePCa7umzT3RuIaufTxG6UFI13dtVshWh2gEBc/);
+  assert.match(h.elements.preview.innerHTML, /<a href="https:\/\/docs.google.com\/document\/d\/18k6KYQePCa7umzT3RuIaufTxG6UFI13dtVshWh2gEBc/);
   assert.doesNotMatch(h.elements.preview.textContent, /1_iOb2SexEwkKpoS-kzdJSWtwozI0RrCVgJFFqdNB60g/);
   await h.insert(); await h.review();
   assert.equal(h.elements.insertBtn.disabled, true);
-  assert.equal((h.body().match(/18k6KYQePCa7umzT3RuIaufTxG6UFI13dtVshWh2gEBc/g) || []).length, 1);
+  assert.equal((h.htmlBody().match(/18k6KYQePCa7umzT3RuIaufTxG6UFI13dtVshWh2gEBc/g) || []).length, 1);
 });
 
 test('auto detection chooses the inferred checklist and shows the detected type', async () => {
@@ -185,4 +191,40 @@ test('Cc read failure is surfaced instead of treating unread recipients as missi
   const h = harness(); h.failCc(); await h.review();
   assert.equal(h.calls.length, 0);
   assert.match(h.elements.status.textContent, /Cc unavailable/);
+});
+
+
+test('embedded resources survive repeat review without duplicated hidden URLs',async()=>{
+  const h=harness();await h.review();
+  assert.match(h.elements.preview.innerHTML,/<a href="https:\/\/docs.google.com[^"]+">SOE one-time PI \/ Co-PI guidance<\/a>/);
+  assert.doesNotMatch(h.elements.preview.textContent,/https:\/\//);
+  assert.equal(h.calls[0].body.bodyHtml,undefined);
+  await h.insert();await h.review();
+  assert.equal(h.inserts[0].options.coercionType,'html');
+  assert.equal((h.htmlBody().match(/<a href=/g)||[]).length,2);
+  assert.equal(h.elements.insertBtn.disabled,true);
+});
+test('a changed hyperlink target invalidates insertion even when visible text is unchanged',async()=>{
+  const h=harness();await h.review();h.changeHtml(h.htmlBody()+'<a href="https://example.test/changed"></a>');
+  await h.insert();assert.equal(h.inserts.length,0);assert.match(h.elements.status.textContent,/draft has changed/);
+});
+test('plain text emails receive readable URLs and explain how to enable embedded links',async()=>{
+  const h=harness();h.setFormat('text');await h.review();await h.insert();
+  assert.equal(h.inserts[0].options.coercionType,'text');
+  assert.match(h.inserts[0].text,/https:\/\/docs.google.com/);assert.doesNotMatch(h.inserts[0].text,/<a /);
+  assert.match(h.elements.status.textContent,/Switch the email to HTML/);
+});
+const resources=require('../research-request-resources');
+test('waiver preview and inserted HTML embed only the waiver template',async()=>{
+  const h=harness();h.elements.requestType.value='waiver';await h.review();await h.insert();
+  const html=h.inserts[0].text;
+  assert.match(html,/<a href="https:\/\/docs.google.com\/document\/d\/1_iOb2SexEwkKpoS-kzdJSWtwozI0RrCVgJFFqdNB60g[^\"]*">Proposal waiver request template<\/a>/);
+  assert.doesNotMatch(html,/18k6KYQ/);
+});
+test('generated prompt HTML escapes content and keeps exact resource destinations',()=>{
+  const html=rules.insertionHtml([{prompt:'Research: <script>alert("x")</script> & detail'}],['one_time_pi']);
+  assert.doesNotMatch(html,/<script>/);assert.match(html,/&lt;script&gt;/);
+  for(const link of resources.forTypes(['one_time_pi']))assert(html.includes('href="'+link.url+'"'));
+  const existing=resources.html(['one_time_pi']);
+  assert.equal(rules.insertionHtml([],['one_time_pi'],existing),'');
 });

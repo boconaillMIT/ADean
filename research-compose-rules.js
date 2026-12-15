@@ -93,5 +93,12 @@
     return lines.length ? lines.join('\n\n') + '\n\n' : '';
   }
 
-  return { required, fields, typeLabels, typesFor, promptFor, hasBlankPrompt, review, insertionText };
+  function insertionHtml(items, failedTypes = [], existingBody = '') {
+    const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const prompts = [...new Set(items.filter(item => !item.alreadyInserted && !item.actionOnly).map(item => item.prompt))];
+    const content = prompts.map(prompt => '<p>' + escape(prompt) + '</p>').join('') + resources.html(failedTypes, existingBody);
+    return content ? '<div>' + content + '</div><br>' : '';
+  }
+
+  return { insertionHtml, required, fields, typeLabels, typesFor, promptFor, hasBlankPrompt, review, insertionText };
 });

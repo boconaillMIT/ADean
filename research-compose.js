@@ -36,6 +36,8 @@
     if (Office.context.mailbox.item !== item) throw new Error('The open draft changed. Close and reopen this review panel.');
     const subject = await officeCall(cb => item.subject.getAsync(cb));
     const body = await officeCall(cb => item.body.getAsync(Office.CoercionType.Text, cb));
+    const bodyFormat = await officeCall(cb => item.body.getTypeAsync(cb));
+    const bodyHtml = bodyFormat === Office.CoercionType.Html ? await officeCall(cb => item.body.getAsync(Office.CoercionType.Html, cb)) : '';
     if (!item.cc || typeof item.cc.getAsync !== 'function') throw new Error('Could not read the Cc line. Reopen the add-in in an Outlook compose window.');
     const recipients = await officeCall(cb => item.cc.getAsync(cb));
     const cc = (recipients || []).map(recipient => ({ displayName: recipient.displayName || '', emailAddress: recipient.emailAddress || '' }));
@@ -44,21 +46,25 @@
     if (lastCcKey !== null && ccKey !== lastCcKey) el('headCcConfirmed').checked = false;
     lastCcKey = ccKey;
     el('ccSummary').textContent = cc.length ? 'Cc: ' + cc.map(recipient => recipient.displayName || recipient.emailAddress).join('; ') : 'No resolved Cc recipients. Add recipients in Outlook and resolve their names before reviewing.';
-    return { subject: subject || '', body: body || '', cc, ccKey, head_cc_confirmed: el('headCcConfirmed').checked === true };
+    return { subject: subject || '', body: body || '', bodyHtml: bodyHtml || '', bodyFormat, cc, ccKey, head_cc_confirmed: el('headCcConfirmed').checked === true };
   }
   function sameDraft(current, reviewed) {
-    return current.subject === reviewed.subject && current.body === reviewed.body && current.ccKey === reviewed.ccKey && current.head_cc_confirmed === reviewed.head_cc_confirmed;
+    return current.subject === reviewed.subject && current.body === reviewed.body && current.bodyHtml === reviewed.bodyHtml && current.bodyFormat === reviewed.bodyFormat && current.ccKey === reviewed.ccKey && current.head_cc_confirmed === reviewed.head_cc_confirmed;
   }
   function selectedPrompts() {
     return choices.filter(choice => choice.checkbox.checked && !choice.checkbox.disabled).map(choice => choice.field);
   }
   function updatePreview() {
     const text = insertionText();
-    el('preview').textContent = text || 'No new prompts selected.';
+    if (text) el('preview').innerHTML = insertionHtml();
+    else el('preview').textContent = 'No new prompts selected.';
     el('insertBtn').disabled = busy || !snapshot || !text;
   }
   function insertionText() {
-    return rules.insertionText(selectedPrompts(), snapshot ? snapshot.failedTypes : [], snapshot ? snapshot.body : '');
+    return rules.insertionText(selectedPrompts(), snapshot ? snapshot.failedTypes : [], snapshot ? snapshot.body + '\n' + snapshot.bodyHtml : '');
+  }
+  function insertionHtml() {
+    return rules.insertionHtml(selectedPrompts(), snapshot ? snapshot.failedTypes : [], snapshot ? snapshot.body + '\n' + snapshot.bodyHtml : '');
   }
   function paragraph(text, className) {
     const p = document.createElement('p'); p.textContent = text;
@@ -120,11 +126,12 @@
       status('Checking the draft with MIT Parley…');
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 60000);
+      const { bodyHtml, bodyFormat, ...reviewData } = draft;
       let response, data;
       try {
         response = await fetch('/.netlify/functions/parley-waiver-check', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-          body: JSON.stringify({ ...draft, attachment_text: attachmentText, review_mode: 'compose', request_type: selected.requestType, requester_type: selected.requesterType })
+          body: JSON.stringify({ ...reviewData, attachment_text: attachmentText, review_mode: 'compose', request_type: selected.requestType, requester_type: selected.requesterType })
         });
         data = await response.json();
       } finally { clearTimeout(timeout); }
@@ -156,9 +163,12 @@
         throw new Error('The draft has changed, the Cc line changed, or attachment text was edited since the review. Review again before inserting prompts.');
       }
       // Prepend adds content without replacing a selection, signature, or existing draft text.
-      await officeCall(cb => item.body.prependAsync(text, { coercionType: Office.CoercionType.Text }, cb));
+      const content = current.bodyFormat === Office.CoercionType.Html ? insertionHtml() : text;
+      await officeCall(cb => item.body.prependAsync(content, { coercionType: current.bodyFormat }, cb));
       invalidate();
-      status('Prompts added at the top of the email. Fill in the bracketed text, then review again.');
+      status(current.bodyFormat === Office.CoercionType.Html
+        ? 'Prompts added at the top of the email. Fill in the bracketed text, then review again.'
+        : 'Prompts added as plain text. Switch the email to HTML format to use embedded resource links, then review again.');
     } catch (error) { status(error.message, true); }
     finally { setBusy(false); }
   }
