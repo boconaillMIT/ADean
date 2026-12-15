@@ -38,3 +38,12 @@ Deploy the updated page, Netlify function and manifest together. The manifest re
 Before a PI-status request is written, the server reads Department field 29 from Quickbase. An existing choice is reused with its canonical spelling (case and spacing differences do not create a new choice). An unfamiliar nonblank value returns a confirmation response without writing a record. The pane asks whether to use that exact new department and reminds the reviewer to check for typos and labs within departments. Choosing No opens a correction box with existing choices suggested. A corrected value that is still new requires a fresh confirmation. Confirmation is tied to the exact department shown; changing it cannot reuse earlier consent. If the choices cannot be verified, no record is written. Blank optional departments remain allowed. This does not rename or clean up existing Quickbase choices.
 
 Validation: `node --test tests/qb-pi-status.test.js tests/pi-department-ui.test.js` covers the confirmation barrier, exact consent, canonical existing choices, the correction path, failed lookups, and the existing PI-status write safeguards. Tests use synthetic data and mocked services; they do not create live records.
+
+
+## Name and decision verification
+
+Researcher first and last names now prefill from explicit extracted name components or an existing Lastname, Firstname representation. Compound names are preserved; ambiguous splits remain editable. The combined name and separate fields stay synchronized. Titles, parenthetical annotations and extra co-PIs are retained in Detailed Notes rather than person-name fields.
+
+Explicit approved/denied decisions write Approval Status Note (11) as Approved/Denied as well as approval checkbox (37) and decision date (8). Before reporting success, the server reads back the researcher choice, first name, last name, mentor, report status, checkbox and decision date. A missing or different saved field produces an unverified-save error with a record link.
+
+An existing single match is offered for explicit update by record ID and last-modified revision. Confirmed updates preserve prior notes. Changed revisions require a fresh confirmation; multiple matches block updating. The PPT direct-approval email action remains email-only.

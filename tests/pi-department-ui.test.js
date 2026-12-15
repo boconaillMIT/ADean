@@ -58,3 +58,25 @@ test('changing the department before Yes does not confirm the new value', async 
   await h.elements.piSaveResult.children[1].click();
   assert.equal(h.requests[0].department, 'Another Unit'); assert.equal(h.requests[0].confirmedDepartment, undefined);
 });
+
+
+test('researcher first and last names prefill separately and preserve compound names',()=>{
+ const h=harness();
+ for(const [display,first,last] of [['Simchi-Levi, David','David','Simchi-Levi'],['Jung, Seungwon','Seungwon','Jung'],['Van Broekhoven, Scott','Scott','Van Broekhoven']]) {
+   const name=h.context.piPersonParts(display);assert.equal(name.first,first);assert.equal(name.last,last);assert.equal(name.display,last+', '+first);
+   const html=h.context.renderPiSave({facts:{proposed_pi:display}});
+   assert(html.includes('value="'+first+'"')||html.includes("value='"+first+"'"));assert(html.includes('value="'+last+'"')||html.includes("value='"+last+"'"));
+ }
+});
+test('model-extracted first and last names format the combined choice without guessing missing parts',()=>{
+ const h=harness();
+ const name=h.context.piPersonParts('Alex van Example','Alex','van Example');assert.equal(name.display,'van Example, Alex');
+ assert.equal(h.context.piPersonParts('Unknown Single Name').first,'');
+ const annotated=h.context.piPersonParts('Olsen, Bradley (Lead PI); Co-PIs: Hammond, Paula; Swager, Timothy');
+ assert.equal(annotated.display,'Olsen, Bradley');assert.match(annotated.notes,/Co-PIs: Hammond, Paula; Swager, Timothy/);
+});
+test('editing either name representation keeps the separate fields and combined name consistent',()=>{
+ const h=harness();h.elements.piResearcher.value='Jung, Seungwon';h.context.syncPiNamesFromCombined();
+ assert.equal(h.elements.piFirst.value,'Seungwon');assert.equal(h.elements.piLast.value,'Jung');
+ h.elements.piFirst.value='Alex';h.elements.piLast.value='van Example';h.context.syncPiNameFromParts();assert.equal(h.elements.piResearcher.value,'van Example, Alex');
+});

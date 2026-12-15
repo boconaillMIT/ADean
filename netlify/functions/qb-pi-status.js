@@ -2,7 +2,7 @@
 const TABLE = 'bsskfjj57';
 const API = 'https://api.quickbase.com/v1';
 const F = { id: 3, requested: 6, effort: 7, decided: 8, endorsement: 9,
-  total: 10, notes: 14, emailBody: 15, emailDate: 16, emailSubject: 17,
+  total: 10, status: 11, notes: 14, emailBody: 15, emailDate: 16, emailSubject: 17,
   mentor: 20, researcher: 22, proposal: 23, start: 25, end: 24, sponsor: 28, department: 29,
   approved: 37, request: 38, title: 41, reason: 42, first: 54, last: 53, kerberos: 56 };
 const cors = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*',
@@ -37,6 +37,15 @@ exports.handler = async event => {
   for (const key of ['proposalStart', 'proposalEnd']) {
     if (v[key] && !date(v[key])) return reply(400, { error: 'Invalid ' + key });
   }
+  // The combined researcher choice and the separate name fields must agree.
+  const clean = value => text(value).replace(/^(?:Dr\.?|Prof\.?|Professor)\s+/i, '').replace(/\s+/g, ' ').trim();
+  const parts = text(v.researcher).split(',').map(clean);
+  const first = clean(v.firstName) || (parts.length === 2 ? parts[1] : '');
+  const last = clean(v.lastName) || (parts.length === 2 ? parts[0] : '');
+  if (!first || !last || /[,;()]/.test(first + last)) return reply(400, { error: 'Provide the researcher first and last names, preserving compound names.' });
+  if (parts.length === 2 && (parts[0].toLowerCase() !== last.toLowerCase() || parts[1].toLowerCase() !== first.toLowerCase())) return reply(400, { error: 'The combined researcher name does not match the first and last names. Review the name fields.' });
+  v.researcher = last + ', ' + first; v.firstName = first; v.lastName = last;
+  if (text(v.mentor) !== 'N/A' && !/^[^,;()]+, [^,;()]+$/.test(text(v.mentor))) return reply(400, { error: 'Use Lastname, Firstname for the lead PI or mentor. Put co-PIs and other annotations in Detailed notes.' });
   const token = process.env.QB_RESEARCH_TOKEN;
   if (!token) return reply(500, { error: 'QB_RESEARCH_TOKEN is not set in the Netlify environment.' });
   const headers = { 'QB-Realm-Hostname': 'mit.quickbase.com',
@@ -52,18 +61,25 @@ exports.handler = async event => {
   const recordUrl = id => 'https://mit.quickbase.com/db/' + TABLE + '?a=dr&rid=' + id;
   let createdId;
   let writeAttempted = false;
+  let updating = false, matchedId;
   try {
     // Same researcher + source email. Never create when the duplicate check fails.
     const identity = [[F.kerberos, text(v.kerberos).toLowerCase()], [F.emailSubject, text(v.emailSubject)], [F.emailDate, v.emailDate]];
     const where = identity.map(([id, value]) => '{' + id + ".EX.'" + literal(value) + "'}").join('AND');
-    const existing = await call('/records/query', { from: TABLE, select: [F.id], where });
+    const existing = await call('/records/query', { from: TABLE, select: [F.id, 2, F.notes, F.status], where });
     if (!Array.isArray(existing.data)) throw new Error('QuickBase duplicate check returned no records list.');
+    let existingRow;
     if (existing.data.length) {
-      const id = existing.data[0][F.id]?.value;
+      if (existing.data.length !== 1) return reply(409, { error: 'More than one matching request exists. Review these records in Quickbase before updating.' });
+      existingRow = existing.data[0];
+      const id = existingRow[F.id]?.value;
       if (!Number.isSafeInteger(id) || id <= 0) throw new Error('QuickBase returned an invalid duplicate record ID.');
-      return reply(200, { duplicate: true, recordId: id, url: recordUrl(id),
-        message: 'A PI-status record for this researcher and source email already exists. Review it before adding another.' });
-    }
+      const revision = String(existingRow[2]?.value || '');
+      if (v.confirmedRecordId !== id || v.confirmedRevision !== revision) return reply(200, { duplicate: true, updateConfirmationRequired: true, recordId: id, revision, existingStatus: existingRow[F.status]?.value || '(blank)', url: recordUrl(id),
+        message: 'A matching PI-status record already exists. Confirm updating this record instead of adding another.' });
+      if (v.decision === 'pending') return reply(409, { error: 'An existing request can be updated here only after explicitly selecting Approved or Not approved.' });
+      updating = true; matchedId = id;
+    } else if (v.confirmedRecordId) return reply(409, { error: 'The matched request changed. Check the request again before updating.' });
     // Quickbase permits new choices on this field. Never let AI text add one
     // without the reviewer confirming that exact value on this save attempt.
     let department = text(v.department);
@@ -96,26 +112,33 @@ exports.handler = async event => {
     put(F.reason, text(v.reason)); put(F.endorsement, text(v.endorsement));
     put(F.total, v.totalProposalValue);
     if (typeof v.effortPercent === 'number') put(F.effort, v.effortPercent / 100);
-    put(F.notes, 'Reviewer-recorded decision: ' + v.decision + '\n' + text(v.notes));
+    const decisionNotes = 'Reviewer-recorded decision: ' + v.decision + '\n' + text(v.notes);
+    const priorNotes = text(existingRow?.[F.notes]?.value);
+    put(F.notes, priorNotes ? priorNotes + '\n\n' + decisionNotes : decisionNotes);
     // No automatic approval and no decision date for a pending request.
     if (v.decision !== 'pending') {
       put(F.approved, v.decision === 'approved'); put(F.decided, v.decisionDate);
+      put(F.status, v.decision === 'approved' ? 'Approved' : 'Denied');
     }
     writeAttempted = true;
-    const created = await call('/records', { to: TABLE, data: [rec], fieldsToReturn: [F.id] });
+    if (updating) put(F.id, matchedId);
+    const created = await call('/records', { to: TABLE, data: [rec], ...(updating ? {mergeFieldId:F.id} : {}), fieldsToReturn: [F.id] });
     createdId = created.data?.[0]?.[F.id]?.value ?? created.metadata?.createdRecordIds?.[0];
+    if (updating && createdId !== matchedId) throw new Error('Quickbase did not confirm the expected updated record. Check the table before retrying.');
     if (!Number.isSafeInteger(createdId) || createdId <= 0) {
       throw new Error('QuickBase did not return a created record ID. Check the table before retrying.');
     }
-    const verified = await call('/records/query', { from: TABLE, select: [F.id, F.kerberos], where: '{3.EX.' + createdId + '}' });
+    const requiredChecks = [F.researcher, F.first, F.last, F.mentor, ...(v.decision === 'pending' ? [] : [F.status,F.approved,F.decided])];
+    const verified = await call('/records/query', { from: TABLE, select: [F.id, F.kerberos, ...requiredChecks], where: '{3.EX.' + createdId + '}' });
     const row = verified.data?.find(row => row[F.id]?.value === createdId);
     if (!row || row[F.kerberos]?.value !== text(v.kerberos).toLowerCase()) {
       throw new Error('The created record could not be verified. Check the table before retrying.');
     }
-    return reply(200, { created: true, verified: true, recordId: createdId, url: recordUrl(createdId),
-      message: 'PI-status request saved to QuickBase and verified. No email was drafted.' });
+    if (requiredChecks.some(id => row[id]?.value !== rec[id]?.value)) throw new Error('The saved name or decision fields did not match. Open the record before retrying.');
+    return reply(200, { created: !updating, updated: updating, verified: true, recordId: createdId, url: recordUrl(createdId),
+      message: 'PI-status request ' + (updating ? 'updated' : 'saved') + ' in QuickBase. Name and decision fields were read back and verified. No email was drafted.' });
   } catch (error) {
-    return reply(502, { error: createdId ? 'A record may have been created, but verification failed. Open the record before retrying.' : (writeAttempted ? error.message + ' Check QuickBase before retrying; a record may have been created.' : error.message),
+    return reply(502, { error: createdId ? 'The record save could not be verified. Open the record before retrying.' : (writeAttempted ? error.message + ' Check QuickBase before retrying; a record may have been created.' : error.message),
       ...(createdId ? { recordId: createdId, url: recordUrl(createdId) } : {}) });
   }
 };

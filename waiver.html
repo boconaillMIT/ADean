@@ -238,6 +238,9 @@
           document.getElementById("otpiHistoryResult").textContent = "";
         });
         document.getElementById("piDecision").addEventListener("change", updatePiDecisionDate);
+        document.getElementById("piResearcher").addEventListener("change", syncPiNamesFromCombined);
+        document.getElementById("piFirst").addEventListener("input", syncPiNameFromParts);
+        document.getElementById("piLast").addEventListener("input", syncPiNameFromParts);
         document.getElementById("oReturn").addEventListener("click", draftOtpiReturn);
         if (otpiType(r.one_time_pi) === "emeritus") document.getElementById("oApprove").addEventListener("click", draftOtpiApproval);
         else document.getElementById("oPlata").addEventListener("click", draftOtpiPlata);
@@ -423,16 +426,40 @@
       return "<h2>One-time PI/Co-PI Status Request</h2>" + banner + v + fieldList + checks + facts + reminder;
     }
 
+    function piPersonParts(display, first, last) {
+      var raw = String(display || '').trim(), notes = [];
+      var co = raw.search(/;\s*(?:Co[- ]?PIs?|additional)/i);
+      if (co >= 0) { notes.push(raw.slice(co + 1).trim()); raw = raw.slice(0, co); }
+      raw = raw.replace(/\(([^)]*)\)/g, function (_, annotation) { notes.push(annotation); return ''; });
+      function clean(value) { return String(value || '').replace(/^(?:Dr\.?|Prof\.?|Professor)\s+/i, '').replace(/\s+/g, ' ').trim(); }
+      var parts = raw.split(',').map(clean);
+      first = clean(first) || (parts.length === 2 ? parts[1] : '');
+      last = clean(last) || (parts.length === 2 ? parts[0] : '');
+      return { first:first, last:last, display:first && last ? last + ', ' + first : clean(raw), notes:notes.join('; ') };
+    }
+    function syncPiNamesFromCombined() {
+      var name = piPersonParts(document.getElementById('piResearcher').value);
+      document.getElementById('piFirst').value = name.first;
+      document.getElementById('piLast').value = name.last;
+      if (name.first && name.last) document.getElementById('piResearcher').value = name.display;
+      if (name.notes) document.getElementById('piNotes').value += '\nName annotation: ' + name.notes;
+    }
+    function syncPiNameFromParts() {
+      var first = document.getElementById('piFirst').value.trim(), last = document.getElementById('piLast').value.trim();
+      if (first && last) document.getElementById('piResearcher').value = last + ', ' + first;
+    }
     function renderPiSave(o) {
       var f = o.facts || {}, source = lastRequestEmail || {};
+      var researcher = piPersonParts(f.proposed_pi, f.researcher_first_name, f.researcher_last_name);
+      var mentor = piPersonParts(f.working_with_pi, f.mentor_first_name, f.mentor_last_name);
       function input(id, label, value, type, required, extra) {
         return "<label style='display:block;margin-top:8px;' for='" + id + "'>" + label + (required ? " *" : "") + "</label>" +
           "<input class='cc' id='" + id + "' type='" + (type || "text") + "' value='" + escapeAttr(value == null ? "" : value) + "'" +
           (required ? " required" : "") + (extra || "") + "/>";
       }
       var today = new Date().toISOString().slice(0, 10);
-      var notes = ["Requester type: " + OTPI_TYPE_LABEL[otpiType(o)],
-        f.proposed_pi ? "Researcher: " + f.proposed_pi : "",
+      var notes = [researcher.notes, mentor.notes, f.co_pi_notes || "", f.name_notes || "", "Requester type: " + OTPI_TYPE_LABEL[otpiType(o)],
+        researcher.display ? "Researcher: " + researcher.display : "",
         f.proposal_title ? "Proposal: " + f.proposal_title : "",
         f.dlc ? "DLC: " + f.dlc : "", f.sponsor ? "Sponsor: " + f.sponsor : "",
         f.salary_support ? "Salary support: " + f.salary_support : ""].filter(Boolean).join("\n");
@@ -443,10 +470,10 @@
         input("piKerberos", "Researcher Kerberos (MIT username, e.g. jsmith)", f.kerberos || "", "text", true, " autocomplete='off' autocapitalize='none' spellcheck='false' placeholder='e.g. jsmith'") +
         "<button id='checkOtpiHistoryBtn' type='button' class='secondary'>Check prior PI-status history</button>" +
         "<div id='otpiHistoryResult'></div>" +
-        input("piResearcher", "PI status requested for (Last, First; QuickBase choice)", f.proposed_pi || "", "text", true) +
-        input("piFirst", "Researcher first name", "", "text", false) +
-        input("piLast", "Researcher last name", "", "text", false) +
-        input("piMentor", "Lead PI / Supervisor / Mentor (QuickBase choice)", f.working_with_pi || "", "text", true) +
+        input("piResearcher", "PI status requested for (Last, First; QuickBase choice)", researcher.display, "text", true) +
+        input("piFirst", "Researcher first name", researcher.first, "text", false) +
+        input("piLast", "Researcher last name", researcher.last, "text", false) +
+        input("piMentor", "Lead PI / Supervisor / Mentor (QuickBase choice)", mentor.display, "text", true) +
         input("piTitle", "Proposal title", f.proposal_title || "", "text", false) +
         input("piNumber", "Proposal number", "", "text", false) +
         input("piSponsor", "Sponsor (QuickBase choice)", f.sponsor || "", "text", false) +
@@ -466,7 +493,7 @@
         "<select id='piDecision' required><option value=''>Choose a decision</option><option value='pending'>Pending review</option><option value='approved'>Approved (confirmed by reviewer)</option><option value='denied'>Not approved (confirmed by reviewer)</option></select>" +
         "<div id='piDecisionDateWrap' hidden>" + input("piDecisionDate", "Decision date", today, "date", false) + "</div>" +
         "<p class='reminder'>The source email text and any pasted attachment text will be saved with this record.</p>" +
-        "<button id='piSaveBtn' type='submit'>Add PI status request to QB — no email</button>" +
+        "<button id='piSaveBtn' type='submit'>Save PI status request to QB — no email</button>" +
         "<div id='piSaveResult' role='status' aria-live='polite'></div></form>";
     }
 
@@ -476,7 +503,7 @@
       document.getElementById("piDecisionDate").required = decided;
     }
 
-    function confirmPiDepartment(data) {
+    function confirmPiDepartment(data, confirmedUpdate) {
       var out = document.getElementById("piSaveResult");
       var proposed = data.department;
       var choices = Array.isArray(data.choices) ? data.choices : [];
@@ -493,7 +520,7 @@
       no.textContent = "No, enter the correct department"; no.className = "secondary";
       yes.addEventListener("click", function () {
         // Recollect all values and confirm only the exact department displayed.
-        return savePiStatus({ preventDefault: function () {} }, proposed);
+        return savePiStatus({ preventDefault: function () {} }, proposed, confirmedUpdate);
       });
       no.addEventListener("click", function () {
         out.replaceChildren();
@@ -506,7 +533,7 @@
           if (!input.value.trim()) { input.focus(); return; }
           document.getElementById("piDepartment").value = input.value.trim();
           // A different new value must go through confirmation again.
-          return savePiStatus({ preventDefault: function () {} });
+          return savePiStatus({ preventDefault: function () {} }, undefined, confirmedUpdate);
         });
         input.addEventListener("keydown", function (event) { if (event.key === "Enter") { event.preventDefault(); save.click(); } });
         out.appendChild(label); out.appendChild(input); out.appendChild(save); input.focus();
@@ -514,7 +541,15 @@
       out.appendChild(yes); out.appendChild(no); out.scrollIntoView({ block: "nearest" });
     }
 
-    async function savePiStatus(event, confirmedDepartment) {
+    function confirmPiUpdate(data, payload, confirmedDepartment) {
+      var out = document.getElementById('piSaveResult'); out.replaceChildren();
+      var message = document.createElement('p'), update = document.createElement('button');
+      message.textContent = 'Record #' + data.recordId + ' already exists with status ' + data.existingStatus + '. Update this same record to ' + payload.decision + '? Existing notes will be preserved.';
+      update.type = 'button'; update.textContent = 'Update existing PI-status record';
+      update.addEventListener('click', function () { return savePiStatus({preventDefault:function(){}}, confirmedDepartment, {recordId:data.recordId,revision:data.revision,decision:payload.decision,researcher:payload.researcher}); });
+      out.appendChild(message); out.appendChild(update);
+    }
+    async function savePiStatus(event, confirmedDepartment, confirmedUpdate) {
       event.preventDefault();
       var btn = document.getElementById("piSaveBtn"), out = document.getElementById("piSaveResult");
       if (btn.disabled) return;
@@ -536,14 +571,19 @@
         endorsement: value("piEndorsement"), reason: value("piReason"), notes: value("piNotes"),
         decision: value("piDecision"), decisionDate: value("piDecisionDate") };
       if (typeof confirmedDepartment === "string" && payload.department === confirmedDepartment) payload.confirmedDepartment = confirmedDepartment;
+      if (confirmedUpdate) {
+        if (payload.decision !== confirmedUpdate.decision || payload.researcher !== confirmedUpdate.researcher) { out.textContent = 'The name or decision changed. Save again to review the updated confirmation.'; return; }
+        payload.confirmedRecordId = confirmedUpdate.recordId; payload.confirmedRevision = confirmedUpdate.revision;
+      }
       btn.disabled = true;
       out.textContent = "Saving PI-status request to QuickBase...";
       try {
         var response = await fetch(QB_PI_SAVE_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
         var data = await response.json();
         if (response.status === 409 && data.departmentConfirmationRequired) {
-          confirmPiDepartment(data); return;
+          confirmPiDepartment(data, confirmedUpdate); return;
         }
+        if (data.updateConfirmationRequired) { confirmPiUpdate(data, payload, confirmedDepartment); return; }
         out.textContent = response.ok ? data.message : (data.error || "QuickBase save failed.");
         if (Number.isSafeInteger(data.recordId) && data.recordId > 0) {
           var link = document.createElement("a");
@@ -551,7 +591,7 @@
           link.textContent = " Open PI-status record"; link.target = "_blank"; link.rel = "noopener noreferrer";
           out.appendChild(link);
         }
-        if (data.created) lastOtpiHistory = null;
+        if (data.created || data.updated) lastOtpiHistory = null;
       } catch (error) { out.textContent = "Save could not be confirmed. Check QuickBase before retrying."; }
       finally { btn.disabled = false; }
     }

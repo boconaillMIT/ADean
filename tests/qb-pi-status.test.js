@@ -28,7 +28,7 @@ function harness(responses = [], token = 'mock-token') {
 const departments = () => ({ body: { properties: { choices: ['Example department', 'Mechanical Engineering'] } } });
 const empty = () => ({ body: { data: [] } });
 const created = () => ({ body: { data: [{ 3: { value: 101 } }] } });
-const verified = () => ({ body: { data: [{ 3: { value: 101 }, 56: { value: 'example' } }] } });
+const verified = (overrides={}) => ({ body: { data: [{ 3: { value: 101 }, 56: { value: 'example' }, 22:{value:'Example, Alex'},54:{value:'Alex'},53:{value:'Example'},20:{value:'Mentor, Pat'},11:{value:'Approved'},37:{value:true},8:{value:'2026-10-15'},...overrides }] } });
 
 test('saves the PI-status table, maps screenshot fields, verifies before success', async () => {
   const h = harness([empty(), departments(), created(), verified()]);
@@ -41,7 +41,7 @@ test('saves the PI-status table, maps screenshot fields, verifies before success
   assert.equal(write.body.to, 'bsskfjj57');
   assert.equal(write.headers.Authorization, 'QB-USER-TOKEN mock-token');
   const record = write.body.data[0];
-  for (const [id, value] of [[20,'Mentor, Pat'],[22,'Example, Alex'],[38,true],[37,true],[54,'Alex'],[53,'Example'],[7,0.25],
+  for (const [id, value] of [[11,'Approved'],[8,'2026-10-15'],[20,'Mentor, Pat'],[22,'Example, Alex'],[38,true],[37,true],[54,'Alex'],[53,'Example'],[7,0.25],
     [10,150000],[41,'Test proposal'],[23,'123'],[28,'Example sponsor'],[29,'Example department'],[42,'Test reason'],
     [15,'Synthetic email only'],[16,'2026-10-14'],[56,'example']]) assert.equal(record[id].value,value,'field '+id);
   assert.equal(record[51], undefined); assert.equal(record[52], undefined);
@@ -55,8 +55,8 @@ test('pending never writes approval or a decision date, even with supplied dates
   assert.match(record[14].value,/decision: pending/);
 });
 test('manual not-approved decision writes false, not an approval', async () => {
-  const h = harness([empty(),departments(),created(),verified()]);
-  await h.post(request({decision:'denied'}));
+  const h = harness([empty(),departments(),created(),verified({11:{value:'Denied'},37:{value:false}})]);
+  assert.equal((await h.post(request({decision:'denied'}))).status,200);
   assert.equal(h.calls[2].body.data[0][37].value,false);
 });
 test('an existing request is returned without a write', async () => {
@@ -136,4 +136,31 @@ test('blank optional department does not add a choice or require confirmation', 
   const h=harness([empty(),created(),verified()]);
   assert.equal((await h.post(request({department:''}))).created,true);
   assert.equal(h.calls[1].body.data[0][29],undefined);
+});
+
+
+test('a missing or mismatched report status, approval, date or name never reports success',async()=>{
+  for(const [field,value] of [[11,''],[37,false],[8,'2026-10-14'],[22,'Alex Example'],[54,''],[53,''],[20,'Different, Mentor']]) {
+    const h=harness([empty(),departments(),created(),verified({[field]:{value}})]);
+    const result=await h.post();assert.equal(result.status,502);assert.equal(result.verified,undefined);assert.equal(result.recordId,101);
+  }
+});
+test('an existing matching request requires explicit confirmation then updates and preserves notes',async()=>{
+  const existing=()=>({body:{data:[{3:{value:55},2:{value:'revision-one'},14:{value:'Original notes must remain.'},11:{value:'Awaiting Maria approval'}}]}});
+  const first=harness([existing()]);const confirmation=await first.post();
+  assert.equal(confirmation.updateConfirmationRequired,true);assert.equal(first.calls.length,1);assert.equal(confirmation.revision,'revision-one');
+  const h=harness([existing(),departments(),{body:{data:[{3:{value:55}}]}},verified({3:{value:55}})]);
+  const result=await h.post(request({confirmedRecordId:55,confirmedRevision:'revision-one'}));
+  assert.equal(result.status,200);assert.equal(result.updated,true);assert.equal(result.created,false);assert.equal(result.verified,true);
+  const write=h.calls[2].body;assert.equal(write.mergeFieldId,3);assert.equal(write.data[0][3].value,55);
+  assert.match(write.data[0][14].value,/^Original notes must remain/);assert.match(write.data[0][14].value,/decision: approved/);
+  assert.equal(write.data[0][11].value,'Approved');
+});
+test('a changed existing record, multiple matches or missing names cannot write',async()=>{
+  const h=harness([{body:{data:[{3:{value:55},2:{value:'new-revision'}}]}}]);
+  assert.equal((await h.post(request({confirmedRecordId:55,confirmedRevision:'old-revision'}))).updateConfirmationRequired,true);assert.equal(h.calls.length,1);
+  const many=harness([{body:{data:[{3:{value:55}},{3:{value:56}}]}}]);assert.equal((await many.post()).status,409);assert.equal(many.calls.length,1);
+  for(const overrides of [{researcher:'Alex Example',firstName:'',lastName:''},{firstName:'Different'},{mentor:'Pat Mentor; co-PI Alex Example'}]) {
+    const invalid=harness();assert.equal((await invalid.post(request(overrides))).status,400);assert.equal(invalid.calls.length,0);
+  }
 });
