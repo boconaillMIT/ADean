@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0" xsi:type="MailApp">
+<Id>d965c066-9190-47bd-b489-3903d29482e6</Id>
+<Version>1.0.0.0</Version>
+<ProviderName>MIT School of Engineering</ProviderName>
+<DefaultLocale>en-US</DefaultLocale>
+<DisplayName DefaultValue="Finance Tools"/>
+<Description DefaultValue="Open Email to Account and Email to Commitment together from one Finance Tools ribbon group."/>
+<IconUrl DefaultValue="https://waivercheck.netlify.app/icons/fund-account-80.png"/>
+<HighResolutionIconUrl DefaultValue="https://waivercheck.netlify.app/icons/fund-account-128.png"/>
+<SupportUrl DefaultValue="https://waivercheck.netlify.app/"/>
+<Hosts>
+<Host Name="Mailbox"/>
+</Hosts>
+<Requirements>
+<Sets>
+<Set Name="Mailbox" MinVersion="1.3"/>
+</Sets>
+</Requirements>
+<FormSettings>
+<Form xsi:type="ItemRead">
+<DesktopSettings>
+<SourceLocation DefaultValue="https://waivercheck.netlify.app/account.html"/>
+<RequestedHeight>280</RequestedHeight>
+</DesktopSettings>
+</Form>
+</FormSettings>
+<Permissions>ReadItem</Permissions>
+<Rule xsi:type="RuleCollection" Mode="Or">
+<Rule xsi:type="ItemIs" ItemType="Message" FormType="Read"/>
+</Rule>
+<DisableEntityHighlighting>false</DisableEntityHighlighting>
+<VersionOverrides xmlns="http://schemas.microsoft.com/office/mailappversionoverrides" xsi:type="VersionOverridesV1_0">
+<Requirements>
+<bt:Sets DefaultMinVersion="1.3">
+<bt:Set Name="Mailbox"/>
+</bt:Sets>
+</Requirements>
+<Hosts>
+<Host xsi:type="MailHost">
+<DesktopFormFactor>
+<ExtensionPoint xsi:type="MessageReadCommandSurface">
+<OfficeTab id="TabDefault">
+<Group id="financeToolsGroup">
+<Label resid="groupLabel"/>
+<Control xsi:type="Button" id="accountButton">
+<Label resid="btnLabel"/>
+<Supertip>
+<Title resid="btnLabel"/>
+<Description resid="btnTip"/>
+</Supertip>
+<Icon>
+<bt:Image size="16" resid="icon16"/>
+<bt:Image size="32" resid="icon32"/>
+<bt:Image size="80" resid="icon80"/>
+</Icon>
+<Action xsi:type="ShowTaskpane">
+<SourceLocation resid="accountUrl"/>
+</Action>
+</Control>
+<Control xsi:type="Button" id="commitmentButton">
+<Label resid="commitmentBtnLabel"/>
+<Supertip>
+<Title resid="commitmentBtnLabel"/>
+<Description resid="commitmentBtnTip"/>
+</Supertip>
+<Icon>
+<bt:Image size="16" resid="commitmentIcon16"/>
+<bt:Image size="32" resid="commitmentIcon32"/>
+<bt:Image size="80" resid="commitmentIcon80"/>
+</Icon>
+<Action xsi:type="ShowTaskpane">
+<SourceLocation resid="commitmentCommitmentUrl"/>
+</Action>
+</Control>
+</Group>
+</OfficeTab>
+</ExtensionPoint>
+</DesktopFormFactor>
+</Host>
+</Hosts>
+<Resources>
+<bt:Images>
+<bt:Image id="icon16" DefaultValue="https://waivercheck.netlify.app/icons/fund-account-16.png"/>
+<bt:Image id="icon32" DefaultValue="https://waivercheck.netlify.app/icons/fund-account-32.png"/>
+<bt:Image id="icon80" DefaultValue="https://waivercheck.netlify.app/icons/fund-account-80.png"/>
+<bt:Image id="commitmentIcon16" DefaultValue="https://waivercheck.netlify.app/icons/commitment-icon-16.png"/>
+<bt:Image id="commitmentIcon32" DefaultValue="https://waivercheck.netlify.app/icons/commitment-icon-32.png"/>
+<bt:Image id="commitmentIcon80" DefaultValue="https://waivercheck.netlify.app/icons/commitment-icon-80.png"/>
+</bt:Images>
+<bt:Urls>
+<bt:Url id="accountUrl" DefaultValue="https://waivercheck.netlify.app/account.html"/>
+<bt:Url id="commitmentCommitmentUrl" DefaultValue="https://waivercheck.netlify.app/commitment.html"/>
+</bt:Urls>
+<bt:ShortStrings>
+<bt:String id="groupLabel" DefaultValue="Finance Tools"/>
+<bt:String id="btnLabel" DefaultValue="Email to Account"/>
+<bt:String id="commitmentBtnLabel" DefaultValue="Email to Commitment"/>
+</bt:ShortStrings>
+<bt:LongStrings>
+<bt:String id="btnTip" DefaultValue="Propose a QuickBase Account record from this email for you to review and create."/>
+<bt:String id="commitmentBtnTip" DefaultValue="Propose a QuickBase Commitment record from this email for you to review and create."/>
+</bt:LongStrings>
+</Resources>
+</VersionOverrides>
+</OfficeApp>
