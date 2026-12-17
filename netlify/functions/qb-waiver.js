@@ -28,6 +28,11 @@ function currentFY() {
 }
 function todayISO() { return new Date().toISOString().slice(0, 10); }
 function qesc(v) { return String(v).replace(/'/g, ""); } // QB where-literals: drop quotes defensively
+function usableDepartment(value) {
+  const text = String(value || "").trim();
+  return text && !/^(?:\[.*\]|tbd|todo|unknown|pending|n\/?a|not (?:provided|stated)|[-?]+)$/i.test(text) ? text : "";
+}
+function kcKey(value) { return String(value == null ? "" : value).trim().replace(/^0+(?=\d)/, ""); }
 
 exports.handler = async (event) => {
   const cors = {
@@ -63,16 +68,21 @@ exports.handler = async (event) => {
       const where = "{" + F.KERBEROS + ".EX.'" + qesc(kerb) + "'}AND{" + F.FISCAL_YEAR + ".EX.'" + qesc(fy) + "'}AND{" + F.DECISION + ".EX.'Approved'}";
       const r = await fetch(QB_API + "/records/query", {
         method: "POST", headers,
-        body: JSON.stringify({ from: QB_TABLE, select: [F.RECORD_ID, F.KC_NUMBER, F.PROPOSAL_TITLE, F.DECISION], where }),
+        body: JSON.stringify({ from: QB_TABLE, select: [F.RECORD_ID, F.KC_NUMBER, F.PROPOSAL_TITLE, F.DECISION, F.WAIVER_ORDINAL], where }),
       });
       const d = await r.json();
-      if (!r.ok) return fail(502, { error: "QuickBase query failed", detail: d });
+      if (!r.ok || !Array.isArray(d.data)) return fail(502, { error: "QuickBase count query failed", detail: d });
       const rows = (d.data || []).map((row) => ({
         kc: row[F.KC_NUMBER] && row[F.KC_NUMBER].value,
         title: row[F.PROPOSAL_TITLE] && row[F.PROPOSAL_TITLE].value,
         decision: row[F.DECISION] && row[F.DECISION].value,
+        ordinal: row[F.WAIVER_ORDINAL] && row[F.WAIVER_ORDINAL].value,
       }));
-      return ok({ count: rows.length, fy, rows });
+      const matching = kcKey(input.kc_number) ? rows.filter(row => kcKey(row.kc) === kcKey(input.kc_number)) : [];
+      const prior = rows.filter(row => !matching.includes(row));
+      const savedOrdinal = matching.length === 1 ? Number(matching[0].ordinal) : NaN;
+      const waiverOrdinal = Number.isInteger(savedOrdinal) && savedOrdinal > 0 ? savedOrdinal : prior.length + 1;
+      return ok({ count: prior.length, approvedCount: rows.length, waiverOrdinal, alreadyLogged: matching.length > 0, fy, rows: prior });
     }
 
     // ---------- LOG ----------
@@ -80,17 +90,22 @@ exports.handler = async (event) => {
       const kerb = (input.kerberos || "").trim();
       const v = input.values || {};
       if (!kerb) return fail(400, { error: "kerberos required" });
+      const department = usableDepartment(v.dlc);
+      if (!department) return fail(400, { error: "Department / unit is required. Fill it in before logging the waiver.", field: "dlc" });
 
       // Dedup on KC Proposal Number
       if (v.kc_number !== undefined && v.kc_number !== null && String(v.kc_number) !== "") {
         const dupWhere = "{" + F.KC_NUMBER + ".EX.'" + qesc(v.kc_number) + "'}";
         const dr = await fetch(QB_API + "/records/query", {
           method: "POST", headers,
-          body: JSON.stringify({ from: QB_TABLE, select: [F.RECORD_ID], where: dupWhere }),
+          body: JSON.stringify({ from: QB_TABLE, select: [F.RECORD_ID, F.WAIVER_ORDINAL, F.FISCAL_YEAR], where: dupWhere }),
         });
         const dd = await dr.json();
+        if (!dr.ok || !Array.isArray(dd.data)) return fail(502, { error: "Could not check whether this proposal is already logged; nothing was saved." });
         if (dr.ok && (dd.data || []).length > 0) {
-          return ok({ logged: false, duplicate: true, message: "KC# " + v.kc_number + " is already logged in QuickBase." });
+          const row = dd.data[0];
+          return ok({ logged: false, duplicate: true, waiverOrdinal: row[F.WAIVER_ORDINAL]?.value,
+            fy: row[F.FISCAL_YEAR]?.value, message: "KC# " + v.kc_number + " is already logged in QuickBase." });
         }
       }
 
@@ -102,8 +117,12 @@ exports.handler = async (event) => {
         body: JSON.stringify({ from: QB_TABLE, select: [F.RECORD_ID], where: countWhere }),
       });
       const cd0 = await cr0.json();
-      const priorCount = cr0.ok ? (cd0.data || []).length : 0;
+      if (!cr0.ok || !Array.isArray(cd0.data)) return fail(502, { error: "Could not verify the fiscal-year waiver count; nothing was saved." });
+      const priorCount = (cd0.data || []).length;
       const waiverOrdinal = priorCount + 1;
+      if (v.expected_ordinal != null && Number(v.expected_ordinal) !== waiverOrdinal) {
+        return fail(409, { error: "The waiver count changed during review. Recheck before saving or drafting the approval." });
+      }
 
       const rec = {};
       const put = (fid, val) => { if (val !== undefined && val !== null && String(val) !== "") rec[fid] = { value: val }; };
@@ -112,7 +131,7 @@ exports.handler = async (event) => {
       put(F.WAIVER_ORDINAL, waiverOrdinal);
       put(F.KC_NUMBER, v.kc_number);
       put(F.PI, v.pi);
-      put(F.DLC, v.dlc);
+      put(F.DLC, department);
       put(F.SPONSOR, v.sponsor);
       put(F.PRIME_SPONSOR, v.prime_sponsor);
       put(F.PROPOSAL_TITLE, v.proposal_title);
@@ -139,10 +158,12 @@ exports.handler = async (event) => {
         const verifyWhere = "{" + F.KC_NUMBER + ".EX.'" + qesc(v.kc_number) + "'}";
         const vr = await fetch(QB_API + "/records/query", {
           method: "POST", headers,
-          body: JSON.stringify({ from: QB_TABLE, select: [F.RECORD_ID, F.KERBEROS, F.FISCAL_YEAR], where: verifyWhere }),
+          body: JSON.stringify({ from: QB_TABLE, select: [F.RECORD_ID, F.KERBEROS, F.FISCAL_YEAR, F.DLC, F.WAIVER_ORDINAL], where: verifyWhere }),
         });
         const vd = await vr.json();
-        const found = vr.ok && (vd.data || []).length > 0;
+        const found = vr.ok && (vd.data || []).some(row =>
+          row[F.KERBEROS]?.value === kerb && String(row[F.FISCAL_YEAR]?.value) === String(fy) &&
+          row[F.DLC]?.value === department && Number(row[F.WAIVER_ORDINAL]?.value) === waiverOrdinal);
         if (!found) {
           return fail(502, {
             error: "QuickBase reported the write succeeded, but the record could not be found on verification.",
@@ -157,6 +178,7 @@ exports.handler = async (event) => {
           verified: true,
           recordId: rid || null,
           waiverOrdinal: waiverOrdinal,
+          fy,
           message: "Logged " + kcLabel + " to QuickBase and verified (waiver #" + waiverOrdinal + " this FY)."
         });
       }

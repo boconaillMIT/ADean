@@ -59,7 +59,7 @@
   </style>
 </head>
 <body>
-  <h1>Research Pre-Check <span style="color:var(--muted);font-size:11px;font-weight:normal;">v2026-10-19a</span></h1>
+  <h1>Research Pre-Check <span style="color:var(--muted);font-size:11px;font-weight:normal;">v2026-12-17</span></h1>
   <div id="schoolPicker"></div>
   <details id="pasteBox">
     <summary>Paste PDF / extra text (optional)</summary>
@@ -262,13 +262,20 @@
 
     function renderWaiver(w) {
       var items = w.items || {};
+      var department = waiverDepartment((w.values || {}).dlc);
+      if (!department) {
+        items.dlc = { present:false, note:"Enter the department / unit below before saving to QuickBase." };
+        w.overall = "incomplete";
+      }
       var keys = Object.keys(WAIVER_LABELS);
       var v = (w.overall === "complete")
         ? "<div class='verdict ok'>Complete - all required fields present</div>"
-        : "<div class='verdict bad'>Incomplete - " + escapeHtml(w.missing_summary || "missing fields") + "</div>";
+        : "<div class='verdict bad'>Incomplete - " + escapeHtml(w.missing_summary || (!department ? "department / unit required" : "missing fields")) + "</div>";
       var flag = (items.late_reason && items.late_reason.bad_faith)
         ? "<div class='flag bad'>\u26A0 Reason appears to dismiss the process - flag for a human.</div>" : "";
       var limitUI =
+        "<label for='waiverDepartment'>Department / unit (required to save)</label>" +
+        "<input class='cc' id='waiverDepartment' type='text' required value='" + escapeAttr(department) + "' placeholder='Enter the department or unit; do not leave blank'/>" +
         "<div class='section-label'>Fiscal-year waiver limit (3 per PI)</div>" +
         "<div style='font-size:13px;'>PI Kerberos: " +
         "<input class='cc' id='kerbField' type='text' placeholder='e.g. eliz' style='width:auto; display:inline-block; min-width:120px;'/></div>" +
@@ -299,13 +306,14 @@
       // Looks up the PI's current FY count and decides whether logging can proceed.
       // count < 3  -> proceed immediately.
       // count >= 3 -> require the explicit "Dean/SOE approved" checkbox; if unticked, block with a hard red message.
-      fetch(QB_FUNCTION_URL, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ mode:"count", kerberos:kerb }) })
+      return fetch(QB_FUNCTION_URL, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(waiverCountPayload(kerb)) })
         .then(function (r) { return r.json().then(function (d) { return { ok:r.ok, d:d }; }); })
         .then(function (x) {
           if (!x.ok) { out.innerHTML = "<div class='flag bad'>Could not verify the FY waiver count: " + escapeHtml(x.d.error || "request failed") + "</div>"; return; }
-          var n = x.d.count;
+          var n = waiverOrdinal(x.d) - 1;
           var box = document.getElementById("exceptionBox");
-          if (n < 3) { proceedFn(false); return; }
+          if (box) box.style.display = n >= 3 ? "block" : "none";
+          if (n < 3) { return proceedFn(false, x.d); }
           // At or over the limit: reveal the checkbox and require it.
           if (box) box.style.display = "block";
           var confirmEl = document.getElementById("exceptionConfirm");
@@ -315,40 +323,76 @@
               " (limit is 3). Logging a 4th requires ticking the Dean/SOE-approval confirmation above.</div>";
             return;
           }
-          proceedFn(true);
+          return proceedFn(true, x.d);
         })
         .catch(function (e) { out.innerHTML = "<div class='flag bad'>Could not verify the FY waiver count: " + escapeHtml(String(e)) + "</div>"; });
     }
 
+    function waiverDepartment(value) {
+      var text = String(value || "").trim();
+      return text && !/^(?:\[.*\]|tbd|todo|unknown|pending|n\/?a|not (?:provided|stated)|[-?]+)$/i.test(text) ? text : "";
+    }
+    function waiverCountPayload(kerb) {
+      var v = (lastResult && lastResult.waiver && lastResult.waiver.values) || {};
+      return { mode:"count", kerberos:kerb, kc_number:v.kc_number };
+    }
+    function waiverOrdinal(data) {
+      var ordinal = Number(data.waiverOrdinal);
+      if (!Number.isInteger(ordinal) || ordinal < 1) throw new Error("QuickBase did not return a verified waiver number. Check again before drafting.");
+      return ordinal;
+    }
+    var waiverMilestoneRevision = 0;
+    function applyWaiverMilestone(data, waiverObj) {
+      var nextOrdinal = waiverOrdinal(data);
+      waiverMilestoneRevision++;
+      var piName = (waiverObj.values && waiverObj.values.pi) || "the PI";
+      var fyShort = "FY" + String(data.fy).slice(-2);
+      var sentence = "", noticeHtml = "<div class='flag ok'>" +
+        (data.alreadyLogged ? "Already logged: waiver #" : "This will be waiver #") + nextOrdinal + " for " + escapeHtml(piName) + " in " + fyShort + ".</div>";
+      if (nextOrdinal === 3) {
+        sentence = "Please note that this is the 3rd waiver request for " + escapeHtml(piName) +
+          " and will be the final one for " + fyShort + " without an explicit Dean/SOE-approved exception.<br><br>";
+        noticeHtml = "<div class='flag warn'>Waiver #3 of 3 for " + escapeHtml(piName) + " in " + fyShort + ".</div>";
+      } else if (nextOrdinal > 3) {
+        var confirmed = (document.getElementById("exceptionConfirm") || {}).checked;
+        if (confirmed) sentence = "<b>Please note that this is waiver request #" + nextOrdinal + " for " + escapeHtml(piName) +
+          " in " + fyShort + " - beyond the standard limit of 3 per fiscal year. This is a rare exception, approved at the Dean/SOE level.</b><br><br>";
+        noticeHtml = "<div class='flag bad'>Waiver #" + nextOrdinal + " in " + fyShort + ". An explicit Dean/SOE-approved exception is required.</div>";
+      }
+      // Always rebuild from the base, including when a recheck changes #3 to #2.
+      currentApprovalBody = APPROVAL_BODY_HTML.replace("Hi,<br><br>", "Hi,<br><br>" + sentence);
+      var preview = document.getElementById("approvalPreviewText");
+      if (preview) preview.innerHTML = currentApprovalBody;
+      var box = document.getElementById("milestoneNotice");
+      if (box) box.innerHTML = noticeHtml;
+      return currentApprovalBody;
+    }
     function checkWaiverMilestone(kerb, waiverObj) {
-      fetch(QB_FUNCTION_URL, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ mode:"count", kerberos:kerb }) })
-        .then(function (r) { return r.json().then(function (d) { return { ok:r.ok, d:d }; }); })
-        .then(function (x) {
-          var box = document.getElementById("milestoneNotice");
-          if (!x.ok || !box) return;
-          var nextOrdinal = x.d.count + 1;
-          if (nextOrdinal < 3) return; // 1st/2nd: no milestone language needed
-          var piName = (waiverObj.values && waiverObj.values.pi) ? waiverObj.values.pi : "the PI";
-          var fyShort = "FY" + String(x.d.fy).slice(-2);
-          var sentence, noticeHtml;
-          if (nextOrdinal === 3) {
-            sentence = "Please note that this is the 3rd waiver request for " + escapeHtml(piName) +
-              " and will be the final one for " + fyShort + " without an explicit Dean/SOE-approved exception.<br><br>";
-            noticeHtml = "<div class='flag warn'>This will be waiver #3 of 3 for " + escapeHtml(piName) +
-              " this fiscal year - the final one before a Dean/SOE exception is required.</div>";
-          } else {
-            // 4th or beyond: name the number and state plainly that this is a rare, approved exception.
-            sentence = "<b>Please note that this is waiver request #" + nextOrdinal + " for " + escapeHtml(piName) +
-              " in " + fyShort + " - beyond the standard limit of 3 per fiscal year. This is a rare exception, approved at the Dean/SOE level.</b><br><br>";
-            noticeHtml = "<div class='flag bad'>\u26A0 This will be waiver #" + nextOrdinal + " for " + escapeHtml(piName) +
-              " this fiscal year, exceeding the standard 3-per-FY limit. The approval email will state this explicitly as a rare, Dean/SOE-approved exception.</div>";
-          }
-          currentApprovalBody = APPROVAL_BODY_HTML.replace("Hi,<br><br>", "Hi,<br><br>" + sentence);
-          var previewEl = document.getElementById("approvalPreviewText");
-          if (previewEl) previewEl.innerHTML = currentApprovalBody;
-          box.innerHTML = noticeHtml;
+      var revision = ++waiverMilestoneRevision;
+      return fetch(QB_FUNCTION_URL, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(waiverCountPayload(kerb)) })
+        .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || "Count check failed"); return d; }); })
+        .then(function (data) {
+          var activeKerb = (document.getElementById("approveKerbField") || {}).value;
+          if (revision !== waiverMilestoneRevision || (activeKerb || "").trim() !== kerb) return;
+          applyWaiverMilestone(data, waiverObj);
         })
-        .catch(function () { /* non-critical - approval still works without the milestone check */ });
+        .catch(function (e) {
+          if (revision !== waiverMilestoneRevision) return;
+          currentApprovalBody = APPROVAL_BODY_HTML;
+          var box = document.getElementById("milestoneNotice");
+          if (box) box.textContent = "Could not verify the waiver number: " + e.message;
+        });
+    }
+    function waiverSaveValues(out) {
+      var v = Object.assign({}, (lastResult && lastResult.waiver && lastResult.waiver.values) || {});
+      v.dlc = waiverDepartment((document.getElementById("waiverDepartment") || {}).value);
+      if (!v.dlc) {
+        out.innerHTML = "<div class='flag bad'>Department / unit is required. Fill in the department box before drafting and logging this approval.</div>";
+        var field = document.getElementById("waiverDepartment");
+        if (field) { field.focus(); field.reportValidity(); }
+        return null;
+      }
+      return v;
     }
 
     function isPostdocExc(f) {
@@ -690,7 +734,7 @@
       var wrap = document.getElementById("previewWrap");
       wrap.innerHTML =
         caStatus +
-        "<div class='caution'>\u26A0 Send only once the waiver has actually been approved. This checks completeness, not approval, and does not check the one-waiver-per-proposal / 3-per-year limit.</div>" +
+        "<div class='caution'>\u26A0 Send only once the waiver has actually been approved. The waiver number is verified and the record saved before the reply opens.</div>" +
         "<div id='milestoneNotice'></div>" +
         "<div class='preview' id='approvalPreviewText'>" + APPROVAL_BODY_HTML + "</div>" +
         "<div class='section-label'>Add to CC (reply-all already includes everyone on the original):</div>" +
@@ -698,14 +742,14 @@
         "<button id='copyCcBtn' class='secondary'>Copy CC addresses</button>" +
         "<div style='margin-top:6px;'>PI Kerberos (for QB log): " +
         "<input class='cc' id='approveKerbField' type='text' placeholder='e.g. eliz' value='" +
-        ((items.__kerb) ? escapeHtml(String(items.__kerb)) : "") +
+        escapeAttr((document.getElementById("kerbField") || {}).value || items.__kerb || "") +
         "' style='width:auto; display:inline-block; min-width:120px;'/></div>" +
         "<button id='openBtn'>Open reply-all &amp; log to QB</button>" +
         "<div id='approveLogResult'></div>";
 
       currentApprovalBody = APPROVAL_BODY_HTML;
       document.getElementById("copyCcBtn").addEventListener("click", function () { copyText(ccList.join("; ")); });
-      document.getElementById("openBtn").addEventListener("click", function () { openReplyAllAndLog(currentApprovalBody); });
+      document.getElementById("openBtn").addEventListener("click", function () { return openReplyAllAndLog(); });
 
       // Check whether this would be the 3rd waiver this FY (the last one before a Dean exception
       // is required) and, if so, insert the required disclosure sentence into the approval text itself.
@@ -875,47 +919,28 @@
       try { Office.context.mailbox.item.displayReplyForm(html); }
       catch (e) { setStatus("Could not open a reply: " + e); }
     }
-    function openReplyAllAndLog(html) {
-      // Open the reply-all right away - logging must never delay or block sending.
-      openReplyAll(html);
-
-      var kerbEl = document.getElementById("approveKerbField");
-      var kerb = kerbEl ? kerbEl.value.trim() : "";
-      var rasEl2 = document.getElementById("rasField");
-      var rasVal2 = rasEl2 ? rasEl2.value.trim() : "";
+    function openReplyAllAndLog() {
       var out = document.getElementById("approveLogResult");
-      if (!kerb) {
-        if (out) out.innerHTML = "<div class='flag warn'>Reply-all opened. Not logged to QB - enter the PI's Kerberos above and click again to log, or use the Log button after checking.</div>";
-        return;
-      }
-      if (!rasVal2) {
-        if (out) out.innerHTML = "<div class='flag warn'>Reply-all opened. Not logged to QB - QuickBase requires an RAS contact; enter one in the RAS contact box in the checklist above and use the Log button.</div>";
-        return;
-      }
-      if (out) out.innerHTML = "<div class='flag warn'>Reply-all opened. Checking the FY waiver limit...</div>";
-      checkExceptionGate(kerb, out, function (isException) {
-        var v = (lastResult && lastResult.waiver && lastResult.waiver.values) || {};
-        if (!v.kerberos) v.kerberos = kerb;
-        v.ras = rasVal2;
-        if (isException) {
-          v.reason_text = (v.reason_text ? v.reason_text + " " : "") + "[DEAN/SOE-APPROVED EXCEPTION: logged as waiver #4+ this FY, confirmed by reviewer.]";
-        }
-        if (out) out.innerHTML = "<div class='flag warn'>Reply-all opened. Logging to QuickBase...</div>";
-        fetch(QB_FUNCTION_URL, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ mode:"log", kerberos:kerb, values:v }) })
-          .then(function (r) { return r.json().then(function (d) { return { ok:r.ok, d:d }; }); })
-          .then(function (x) {
-            if (!out) return;
-            if (!x.ok) {
-              out.innerHTML = "<div class='flag bad'>Reply-all opened. Could not log to QB: " + escapeHtml(x.d.error || "request failed") + "</div>" +
-                "<details style='font-size:11px;color:var(--muted);'><summary>raw response</summary><pre>" + escapeHtml(JSON.stringify(x.d, null, 2)) + "</pre></details>";
-              return;
-            }
-            if (x.d.duplicate) { out.innerHTML = "<div class='flag warn'>Reply-all opened. " + escapeHtml(x.d.message) + " (not logged again).</div>"; return; }
-            out.innerHTML = "<div class='flag ok'>Reply-all opened. " + escapeHtml(x.d.message || "Logged to QuickBase.") + "</div>" +
-              "<details style='font-size:11px;color:var(--muted);'><summary>raw response</summary><pre>" + escapeHtml(JSON.stringify(x.d)) + "</pre></details>";
-          })
-          .catch(function (e) { if (out) out.innerHTML = "<div class='flag bad'>Reply-all opened. QB request failed: " + escapeHtml(String(e)) + "</div>"; });
-      });
+      var values = waiverSaveValues(out);
+      if (!values) return;
+      var kerb = ((document.getElementById("approveKerbField") || {}).value || "").trim();
+      var ras = ((document.getElementById("rasField") || {}).value || "").trim();
+      if (!kerb || !ras) { out.innerHTML = "<div class='flag bad'>Enter the PI's Kerberos and RAS contact before drafting and logging.</div>"; return; }
+      var button = document.getElementById("openBtn");
+      if (button) button.disabled = true;
+      out.textContent = "Verifying the current waiver number before opening the reply...";
+      return checkExceptionGate(kerb, out, function (isException, countData) {
+        values.ras = ras;
+        values.expected_ordinal = waiverOrdinal(countData);
+        if (isException) values.reason_text = (values.reason_text || "") + " [DEAN/SOE-APPROVED EXCEPTION: confirmed by reviewer.]";
+        // Draft from the saved ordinal, after a successful/duplicate save. Never use a stale preview.
+        return performLog(kerb, values, out).then(function (saved) {
+          if (!saved) return;
+          var data = saved.verified || saved.duplicate ? Object.assign({}, countData, saved, {alreadyLogged:!!saved.duplicate}) : null;
+          if (!data) { out.textContent = "The record was not verified. Check QuickBase before opening an approval."; return; }
+          openReplyAll(applyWaiverMilestone(data, lastResult.waiver));
+        });
+      }).finally(function () { if (button) button.disabled = false; });
     }
 
     function openReplyAll(html) {
@@ -955,17 +980,18 @@
       var out = document.getElementById("limitResult");
       if (!kerb) { out.innerHTML = "<div class='flag warn'>Enter the PI's Kerberos to check the FY waiver count.</div>"; return; }
       out.innerHTML = "<div class='flag warn'>Checking QuickBase...</div>";
-      fetch(QB_FUNCTION_URL, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ mode:"count", kerberos:kerb }) })
+      return fetch(QB_FUNCTION_URL, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(waiverCountPayload(kerb)) })
         .then(function (r) { return r.json().then(function (d) { return { ok:r.ok, d:d }; }); })
         .then(function (x) {
           if (!x.ok) { out.innerHTML = "<div class='flag bad'>QuickBase error: " + escapeHtml(x.d.error || "request failed") + "</div>"; return; }
-          var n = x.d.count, willBe = n + 1;
-          if (n >= 3) {
+          var willBe = waiverOrdinal(x.d), n = Number(x.d.approvedCount == null ? x.d.count : x.d.approvedCount);
+          applyWaiverMilestone(x.d, (lastResult && lastResult.waiver) || {});
+          if (willBe > 3) {
             out.innerHTML = "<div class='flag bad'>\u26A0 This PI has already used " + n + " waivers in FY" + escapeHtml(x.d.fy) +
               " (limit is 3). A further waiver requires a Dean-level exception.</div>";
           } else {
             out.innerHTML = "<div class='flag ok'>This PI has used " + n + " waiver(s) in FY" + escapeHtml(x.d.fy) +
-              ". This one would be #" + willBe + " of 3.</div>";
+              ". " + (x.d.alreadyLogged ? "This proposal is already logged as #" : "This one would be #") + willBe + " of 3.</div>";
           }
         })
         .catch(function (e) { out.innerHTML = "<div class='flag bad'>Request failed: " + escapeHtml(String(e)) + "</div>"; });
@@ -979,21 +1005,23 @@
       var out = document.getElementById("wLogResult") || document.getElementById("limitResult");
       if (!kerb) { out.innerHTML = "<div class='flag warn'>Enter the PI's Kerberos before logging the waiver.</div>"; return; }
       if (!rasVal) { out.innerHTML = "<div class='flag warn'>QuickBase requires an RAS contact - enter one in the RAS contact box before logging.</div>"; return; }
+      var v = waiverSaveValues(out);
+      if (!v) return;
       out.innerHTML = "<div class='flag warn'>Checking the FY waiver limit...</div>";
-      checkExceptionGate(kerb, out, function (isException) {
-        var v = (lastResult && lastResult.waiver && lastResult.waiver.values) || {};
-        if (!v.kerberos) v.kerberos = kerb;
+      return checkExceptionGate(kerb, out, function (isException, countData) {
+        v.kerberos = kerb;
         v.ras = rasVal;
+        v.expected_ordinal = waiverOrdinal(countData);
         if (isException) {
           v.reason_text = (v.reason_text ? v.reason_text + " " : "") + "[DEAN/SOE-APPROVED EXCEPTION: logged as waiver #4+ this FY, confirmed by reviewer.]";
         }
-        performLog(kerb, v, out);
+        return performLog(kerb, v, out);
       });
     }
 
     function performLog(kerb, v, out) {
       out.innerHTML = "<div class='flag warn'>Logging to QuickBase...</div>";
-      fetch(QB_FUNCTION_URL, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ mode:"log", kerberos:kerb, values:v }) })
+      return fetch(QB_FUNCTION_URL, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ mode:"log", kerberos:kerb, values:v }) })
         .then(function (r) { return r.json().then(function (d) { return { ok:r.ok, d:d }; }); })
         .then(function (x) {
           if (!x.ok) {
@@ -1001,9 +1029,10 @@
               "<details style='font-size:11px;color:var(--muted);'><summary>raw response</summary><pre>" + escapeHtml(JSON.stringify(x.d, null, 2)) + "</pre></details>";
             return;
           }
-          if (x.d.duplicate) { out.innerHTML = "<div class='flag warn'>" + escapeHtml(x.d.message) + " (not logged again).</div>"; return; }
+          if (x.d.duplicate) { out.innerHTML = "<div class='flag warn'>" + escapeHtml(x.d.message) + " (not logged again).</div>"; return x.d; }
           out.innerHTML = "<div class='flag ok'>" + escapeHtml(x.d.message || "Logged.") + "</div>" +
             "<details style='font-size:11px;color:var(--muted);'><summary>raw response</summary><pre>" + escapeHtml(JSON.stringify(x.d)) + "</pre></details>";
+          return x.d;
         })
         .catch(function (e) { out.innerHTML = "<div class='flag bad'>Request failed: " + escapeHtml(String(e)) + "</div>"; });
     }

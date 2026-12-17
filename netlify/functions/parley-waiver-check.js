@@ -22,6 +22,7 @@ IMPORTANT about the RAS contact (waiver): "RAS" means MIT Research Administratio
 
 For a WAIVER, check these 7 required items (presence only):
   principal_investigator, project_title, sponsor_name, dlc, due_date (present AND a plausible calendar date), ras_contact (per the note above), late_reason (ANY stated reason counts; do NOT judge quality).
+For waiver dlc, extract an explicitly named submitting department/lab/unit, including a clear unit in the original requester's signature. A signature such as "Mission Innovation X" is unit evidence; the School reviewer's "Office of the Dean" signature in a later reply is not evidence of the submitting unit. Do not infer a PI's home department from their name, a collaborator, or general knowledge. If the submitting unit is absent or ambiguous, leave values.dlc empty and items.dlc.present false, asking the reviewer to supply it. Never report the department present while leaving values.dlc blank.
 
 Also extract these WAIVER values for logging (stated only; null/empty if not stated; NEVER guess): kc_number (KC or proposal number as a NUMBER if present), pi (PI name), dlc, sponsor, prime_sponsor, proposal_title, sponsor_deadline (the proposal due date / sponsor deadline, normalized to YYYY-MM-DD if determinable), reason_text (the stated reason the proposal is late), ras (the named RAS-side reviewer/contact - same person as ras_contact.value above), kerberos (the PI's Kerberos / MIT username ONLY if explicitly stated - e.g. "Kerberos: eliz", "MIT ID: eliz", or an @mit.edu address whose local part is clearly the PI's username - else "").
 
@@ -228,6 +229,19 @@ Presence checking only. Never invent names, dates, endorsements, career plans or
 
     let parsed = null;
     try { parsed = JSON.parse(content); } catch { /* raw returned for inspection */ }
+    if (parsed && parsed.waiver) {
+      const waiver = parsed.waiver;
+      waiver.values = waiver.values || {};
+      waiver.items = waiver.items || {};
+      const department = String(waiver.values.dlc || "").trim();
+      const usable = department && !/^(?:\[.*\]|tbd|todo|unknown|pending|n\/?a|not (?:provided|stated)|[-?]+)$/i.test(department);
+      waiver.values.dlc = usable ? department : "";
+      waiver.items.dlc = { present: !!usable, note: usable ? "" : "Provide the submitting department / unit before saving to QuickBase." };
+      waiver.all_required_present = ["principal_investigator", "project_title", "sponsor_name", "dlc", "due_date", "ras_contact", "late_reason"]
+        .every(key => waiver.items[key] && waiver.items[key].present === true);
+      waiver.overall = waiver.all_required_present ? "complete" : "incomplete";
+      if (!usable) waiver.missing_summary = [waiver.missing_summary, "Department / unit required"].filter(Boolean).join("; ");
+    }
     if (parsed && parsed.one_time_pi) {
       const pi = parsed.one_time_pi;
       pi.items = pi.items || {};
