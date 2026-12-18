@@ -240,7 +240,7 @@
             return;
           }
           if(!x.d.created)throw Error("Creation was not confirmed. Check QuickBase before retrying.");
-          out.innerHTML = "<div class='flag ok'>Created commitment #" + esc(x.d.recordId) + (attachment ? " with the email attached" : "") + ". <a href='" + esc(x.d.url) + "' target='_blank'>Open the record</a> and use Add Payment there to enter the payment schedule.</div>" +
+          out.innerHTML = "<div class='flag ok'>Created commitment #" + esc(x.d.recordId) + (attachment ? " with the email attached" : "") + ". <a href='" + esc(x.d.url) + "' target='_blank' rel='noopener noreferrer'>Open the record</a><p>Click <a href='https://mitsoeservices.netlify.app/soe-hq/commitments-processor' target='_blank' rel='noopener noreferrer'>here</a> to process payment.</p></div>" +
             (note ? "<div class='flag warn'>" + esc(note) + "</div>" : "");
         })
         .catch(function (e) { out.innerHTML = "<div class='flag bad'>Request failed: " + esc(String(e)) + "</div>"; })
