@@ -38,8 +38,11 @@
 </head>
 <body>
   <h1>Email to Commitment <span style="color:var(--muted);font-size:11px;font-weight:normal;">v2026-12-13</span></h1>
-  <div class="hint">Reads the open email and proposes a Commitment record. Anything the email didn't state is left blank and highlighted.</div>
-  <button id="extractBtn" disabled>Extract from this email</button>
+  <div class="hint">Reads the open email and any pasted attachment text to propose a Commitment record. Missing details are left blank and highlighted.</div>
+  <label for="attachmentText">Paste attachment text (optional)</label>
+  <textarea id="attachmentText" rows="6" placeholder="Paste relevant text copied from a PDF, Word document, or other attachment."></textarea>
+  <div class="hint">The pasted text is included with the email when you extract commitment details.</div>
+  <button id="extractBtn" disabled>Extract commitment details</button>
   <div id="status">Loading...</div>
   <div id="flags"></div>
 
@@ -79,6 +82,12 @@
     Office.onReady(function () {
       var btn = document.getElementById("extractBtn");
       btn.addEventListener("click", runExtract);
+      document.getElementById("attachmentText").addEventListener("input", function () {
+        reviewToken = null; sourceText = "";
+        document.getElementById("formWrap").style.display = "none";
+        document.getElementById("createResult").innerHTML = "";
+        setStatus("Attachment text changed. Extract again to include the updated text.");
+      });
       document.getElementById("createBtn").addEventListener("click", function () { createCommitment(false); });
       FIELD_KEYS.forEach(function (k) {
         var el = document.getElementById("f_" + k);
@@ -118,22 +127,27 @@
 
     function runExtract() {
       var item = Office.context.mailbox.item;
+      var attachmentText = document.getElementById("attachmentText").value || "";
       var created = item.dateTimeCreated ? localDate(new Date(item.dateTimeCreated)) : "";
       document.getElementById("createResult").innerHTML = "";
+      document.getElementById("formWrap").style.display = "none";
       reviewToken = null; sourceText = "";
       setStatus("Reading email...");
       item.body.getAsync(Office.CoercionType.Text, function (res) {
         if (res.status !== Office.AsyncResultStatus.Succeeded) { setStatus("Could not read the email body: " + res.error.message); return; }
-        sourceText = ((item.subject || "") + "\n" + (res.value || "")).slice(0,50000);
+        if (document.getElementById("attachmentText").value !== attachmentText) { setStatus("Attachment text changed. Extract again."); return; }
+        sourceText = [item.subject || "", "EMAIL THREAD:", res.value || "", "PASTED ATTACHMENT TEXT:", attachmentText].join("\n");
+        if (sourceText.length > 50000) { sourceText = ""; setStatus("The email and pasted text are too long (50,000-character limit). Shorten the pasted text and try again."); return; }
         setStatus("Asking Parley to propose a commitment...");
         var idChoices = {};
         Object.keys(CHOICE_KEYS).forEach(function (id) { idChoices[id] = choices[CHOICE_KEYS[id]] || []; });
         fetch(FUNC_EXTRACT, {
           method:"POST", headers:{ "Content-Type":"application/json" },
-          body: JSON.stringify({ subject: item.subject || "", body: res.value || "", emailDate: created, choices: idChoices })
+          body: JSON.stringify({ subject: item.subject || "", body: res.value || "", attachment_text: attachmentText, emailDate: created, choices: idChoices })
         })
         .then(function (r) { return r.json().then(function (d) { return { ok:r.ok, d:d }; }); })
         .then(function (x) {
+          if (document.getElementById("attachmentText").value !== attachmentText) { setStatus("Attachment text changed. Extract again."); return; }
           if (!x.ok) { setStatus("Error: " + (x.d.error || "request failed")); return; }
           if (!x.d.result || !x.d.result.values) { setStatus("Could not parse a structured result - fill the form in by hand."); fillForm({}, []); return; }
           setStatus("");
