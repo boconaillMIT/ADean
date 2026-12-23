@@ -49,6 +49,7 @@ exports.handler = async function (event) {
 
   try {
     if (body.mode === "choices") return await getChoices();
+    if (body.mode === "payment-options") return await getPaymentOptions();
     if (body.mode === "check" || body.mode === "create") return await createCommitment(body.values || {}, body.force === true, body.attachment || null, body);
     return json(400, { error: "mode must be 'choices', 'check' or 'create'" });
   } catch (err) {
@@ -56,6 +57,15 @@ exports.handler = async function (event) {
     return json(500, { error: String(err.message || err) });
   }
 };
+
+async function getPaymentOptions() {
+  const response = await fetch('https://api.quickbase.com/v1/fields?tableId=bs2mgyyvx', {headers:qbHeaders()});
+  if (!response.ok) throw Error('Could not load scheduled-payment field settings.');
+  const fields = await response.json();
+  return json(200, {paymentFields:fields.filter(field => [11,12,13,14,24,25,42].includes(field.id)).map(field => ({
+    id:field.id,label:field.label,fieldType:field.fieldType,required:field.required,properties:field.properties
+  }))});
+}
 
 async function getChoices() {
   const r = await fetch("https://api.quickbase.com/v1/fields?tableId=" + TABLE_ID, { headers: qbHeaders() });
