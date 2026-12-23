@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Email to Commitment</title>
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script src="commitment-schedule.js"></script>
   <style>
     :root {
       --fg:#1a1a1a; --muted:#666; --ok:#137a3f; --bad:#b3261e; --warn:#8a6d00;
@@ -62,8 +63,15 @@
     <label>Detailed category<select id="f_detailedCategory"></select></label>
     <label>Administrative contact<input id="f_adminContact" type="text" /></label>
     <label>Notes<textarea id="f_notes"></textarea></label>
+    <hr>
+    <h2 style="font-size:14px;">Projected payment schedule</h2>
+    <p class="hint">Assign the full commitment amount to fiscal years so it appears in projected payments. Dates and payment types are optional. This records projections; it does not pay the commitment.</p>
+    <div id="paymentRows"></div>
+    <button id="addPaymentBtn" class="secondary">Add scheduled payment</button>
+    <button id="splitPaymentsBtn" class="secondary">Split evenly across commitment FYs</button>
+    <div id="scheduleTotal" class="hint" role="status"></div>
     <label style="font-weight:normal; margin-top:14px;"><input type="checkbox" id="attachEml" checked style="width:auto; margin-right:6px;" />Attach this email (.eml) to the record</label>
-    <button id="createBtn">Create commitment</button>
+    <button id="createBtn">Create commitment and payment schedule</button>
     <div id="createResult"></div>
   </div>
 
@@ -76,6 +84,7 @@
     var FIELD_KEYS = ["name","person","department","fyStart","years","dateCommitted","amount","status",
                       "type","inOut","generalCategory","detailedCategory","adminContact","notes"];
     var sourceText = "", reviewToken = null, creating = false;
+    var paymentRows = [], paymentTypes = [], recoveryToken = null, createdRecordId = null;
     var choices = {};   // keyed by field key, e.g. choices.department = [...]
     var localFlags = [];
 
@@ -83,18 +92,22 @@
       var btn = document.getElementById("extractBtn");
       btn.addEventListener("click", runExtract);
       document.getElementById("attachmentText").addEventListener("input", function () {
+        if(createdRecordId){setStatus('This commitment already exists. Complete any unfinished payment schedule below before starting another.');return;}
         reviewToken = null; sourceText = "";
         document.getElementById("formWrap").style.display = "none";
         document.getElementById("createResult").innerHTML = "";
         setStatus("Attachment text changed. Extract again to include the updated text.");
       });
       document.getElementById("createBtn").addEventListener("click", function () { createCommitment(false); });
+      document.getElementById("addPaymentBtn").addEventListener("click", function () { var rows=readPaymentRows();rows.push({fy:'',amount:'',date:'',type:''});renderPaymentRows(rows); });
+      document.getElementById("splitPaymentsBtn").addEventListener("click", function () {try{renderPaymentRows(CommitmentSchedule.split(document.getElementById('f_amount').value,document.getElementById('f_fyStart').value,document.getElementById('f_years').value));}catch(error){document.getElementById('scheduleTotal').textContent=error.message;} });
       FIELD_KEYS.forEach(function (k) {
         var el = document.getElementById("f_" + k);
-        el.addEventListener("input", function () { markNeeds(k); });
+        el.addEventListener("input", function () { markNeeds(k); if(k==='amount')updateScheduleTotal(); });
         el.addEventListener("change", function () { markNeeds(k); });
       });
-      loadChoices().then(function () {
+      Promise.all([loadChoices(),loadPaymentOptions()]).then(function (results) {
+        if(!results[1])return;
         btn.disabled = false;
         setStatus("Ready. Open the email that confirms the commitment and press the button.");
       });
@@ -126,6 +139,7 @@
     }
 
     function runExtract() {
+      if(createdRecordId){setStatus('This commitment was already created. Complete any unfinished schedule below, or reopen the pane for another commitment.');return;}
       var item = Office.context.mailbox.item;
       var attachmentText = document.getElementById("attachmentText").value || "";
       var created = item.dateTimeCreated ? localDate(new Date(item.dateTimeCreated)) : "";
@@ -143,7 +157,7 @@
         Object.keys(CHOICE_KEYS).forEach(function (id) { idChoices[id] = choices[CHOICE_KEYS[id]] || []; });
         fetch(FUNC_EXTRACT, {
           method:"POST", headers:{ "Content-Type":"application/json" },
-          body: JSON.stringify({ subject: item.subject || "", body: res.value || "", attachment_text: attachmentText, emailDate: created, choices: idChoices })
+          body: JSON.stringify({ subject: item.subject || "", body: res.value || "", attachment_text: attachmentText, emailDate: created, choices: idChoices, payment_types:paymentTypes })
         })
         .then(function (r) { return r.json().then(function (d) { return { ok:r.ok, d:d }; }); })
         .then(function (x) {
@@ -151,13 +165,13 @@
           if (!x.ok) { setStatus("Error: " + (x.d.error || "request failed")); return; }
           if (!x.d.result || !x.d.result.values) { setStatus("Could not parse a structured result - fill the form in by hand."); fillForm({}, []); return; }
           setStatus("");
-          fillForm(x.d.result.values, x.d.result.flags || []);
+          fillForm(x.d.result.values, x.d.result.flags || [], x.d.result.payment_schedule || []);
         })
         .catch(function (e) { setStatus("Request failed: " + e); });
       });
     }
 
-    function fillForm(values, flags) {
+    function fillForm(values, flags, schedule) {
       localFlags = [];
       FIELD_KEYS.forEach(function (k) {
         var el = document.getElementById("f_" + k), v = values[k];
@@ -174,6 +188,7 @@
       var box = document.getElementById("flags");
       box.innerHTML = flags.concat(localFlags).map(function (f) { return "<div class='flag warn'>\u26A0 " + esc(f) + "</div>"; }).join("");
       document.getElementById("formWrap").style.display = "block";
+      renderPaymentRows(schedule && schedule.length ? schedule : [{fy:values.fyStart||'',amount:values.amount==null?'':values.amount,date:'',type:''}]);
       if(values.name) checkExisting();
     }
 
@@ -188,6 +203,27 @@
       FIELD_KEYS.forEach(function (k) { v[k] = document.getElementById("f_" + k).value; });
       return v;
     }
+
+    function loadPaymentOptions(){return fetch(FUNC_QB,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'payment-options'})}).then(function(r){return r.json().then(function(d){if(!r.ok)throw Error(d.error||'Could not load payment options.');return d;});}).then(function(d){var field=(d.paymentFields||[]).find(function(f){return f.id===13;});if(!field)throw Error('Payment options are unavailable.');paymentTypes=field.properties.choices||[];return true;}).catch(function(error){setStatus(error.message);return false;});}
+    function readPaymentRows(){return paymentRows.map(function(_,i){var row={};['fy','amount','date','type'].forEach(function(key){row[key]=document.getElementById('pay_'+i+'_'+key).value;});return row;});}
+    function renderPaymentRows(rows){
+      paymentRows=rows.slice();
+      document.getElementById('paymentRows').innerHTML=paymentRows.map(function(row,i){return "<div style='border:1px solid var(--line);padding:8px;margin:8px 0;'><strong>Payment "+(i+1)+" · Projected</strong>"+
+        "<label>Fiscal year<input id='pay_"+i+"_fy' placeholder='2027' value='"+esc(row.fy||'')+"'></label>"+
+        "<label>Amount ($)<input id='pay_"+i+"_amount' type='number' min='0.01' step='0.01' value='"+esc(row.amount==null?'':row.amount)+"'></label>"+
+        "<label>Scheduled date (optional)<input id='pay_"+i+"_date' type='date' value='"+esc(row.date||'')+"'></label>"+
+        "<label>Payment type (optional)<select id='pay_"+i+"_type'><option value=''></option>"+paymentTypes.map(function(type){return "<option value='"+esc(type)+"'"+(type===row.type?' selected':'')+">"+esc(type)+"</option>";}).join('')+"</select></label><button class='secondary' id='removePay_"+i+"'>Remove payment</button></div>";}).join('');
+      paymentRows.forEach(function(row,i){['fy','amount','date','type'].forEach(function(key){document.getElementById('pay_'+i+'_'+key).addEventListener('input',updateScheduleTotal);});document.getElementById('removePay_'+i).addEventListener('click',function(){var rows=readPaymentRows();rows.splice(i,1);renderPaymentRows(rows);});});
+      updateScheduleTotal();
+    }
+    function updateScheduleTotal(){try{var plan=CommitmentSchedule.validate(readPaymentRows(),document.getElementById('f_amount').value);document.getElementById('scheduleTotal').textContent=plan.length+' projected payment(s), totaling $'+Number(document.getElementById('f_amount').value).toLocaleString('en-US')+'. Schedule matches the commitment.';}catch(error){document.getElementById('scheduleTotal').textContent=error.message;}}
+    function showCreated(data,note){
+      createdRecordId=data.recordId;recoveryToken=data.recoveryToken||null;
+      var out=document.getElementById('createResult');
+      out.innerHTML="<div class='flag "+(data.scheduleCreated?'ok':'warn')+"'>Created commitment #"+esc(data.recordId)+". <a href='"+esc(data.url)+"' target='_blank' rel='noopener noreferrer'>Open the record</a><p>"+(data.scheduleCreated?esc(data.paymentIds.length)+' projected payment(s) saved and verified.':esc(data.error||'Payment schedule is incomplete.')+' The commitment already exists; do not create it again.')+"</p><p>Click <a href='https://mitsoeservices.netlify.app/soe-hq/commitments-processor' target='_blank' rel='noopener noreferrer'>here</a> to process payment.</p></div>"+(recoveryToken?"<button id='retryScheduleBtn'>Retry missing scheduled payments only</button>":'')+(note?"<div class='flag warn'>"+esc(note)+"</div>":'');
+      if(recoveryToken)document.getElementById('retryScheduleBtn').addEventListener('click',retrySchedule);
+    }
+    function retrySchedule(){if(creating||!recoveryToken)return;creating=true;var button=document.getElementById('retryScheduleBtn');button.disabled=true;return fetch(FUNC_QB,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'complete-schedule',recoveryToken:recoveryToken})}).then(function(r){return r.json().then(function(d){if(!r.ok)throw Error(d.error||'Could not complete the schedule.');return d;});}).then(function(d){showCreated(d);}).catch(function(error){setStatus(error.message+' The commitment already exists; check Quickbase before retrying.');}).finally(function(){creating=false;button.disabled=false;});}
 
     // Largest base64 payload we will send. Netlify functions accept about 6 MB per request.
     var MAX_B64 = 4500000;
@@ -230,20 +266,22 @@
       return fetch(FUNC_QB,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'check',values:collect(),sourceText:sourceText})}).then(function(r){return r.json().then(function(d){if(!r.ok)throw Error(d.error||'Check failed');return d;});}).then(function(d){if(d.duplicate)showMatches(d,out);else out.innerHTML="<div class='hint'>No likely matches found. Creation will check again before saving.</div>";}).catch(function(e){out.innerHTML="<div class='flag bad'>"+esc(e.message)+" Creation requires a successful check.</div>";});
     }
     function createCommitment(force) {
-      if(creating)return;
+      if(creating||createdRecordId)return;
       var out = document.getElementById("createResult"), v = collect();
       if (!v.name.trim()) {
         out.innerHTML = "<div class='flag bad'>A commitment name is required before creating.</div>"; return;
       }
+      var schedule;
+      try{schedule=CommitmentSchedule.validate(readPaymentRows(),v.amount);}catch(error){out.innerHTML="<div class='flag bad'>"+esc(error.message)+"</div>";return;}
       creating=true; document.getElementById("createBtn").disabled=true;
       out.innerHTML = "<div class='flag warn'>Checking existing commitments before saving...</div>";
       var wantEml = document.getElementById("attachEml").checked;
-      var proceed = function (attachment, note) { postCreate(v, force, attachment, note, out); };
+      var proceed = function (attachment, note) { postCreate(v, force, attachment, note, out, schedule); };
       if (wantEml) getEml(proceed); else proceed(null, null);
     }
 
-    function postCreate(v, force, attachment, note, out) {
-      var payload = { mode:"create", values:v, force:force, reviewToken:reviewToken, sourceText:sourceText };
+    function postCreate(v, force, attachment, note, out, schedule) {
+      var payload = { mode:"create", values:v, paymentSchedule:schedule, force:force, reviewToken:reviewToken, sourceText:sourceText };
       if (attachment) payload.attachment = attachment;
       fetch(FUNC_QB, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(payload) })
         .then(function (r) { return r.text().then(function (t) { var d; try { d = JSON.parse(t); } catch (e) { d = { error: t.slice(0, 200) }; } return { ok:r.ok, d:d }; }); })
@@ -254,11 +292,10 @@
             return;
           }
           if(!x.d.created)throw Error("Creation was not confirmed. Check QuickBase before retrying.");
-          out.innerHTML = "<div class='flag ok'>Created commitment #" + esc(x.d.recordId) + (attachment ? " with the email attached" : "") + ". <a href='" + esc(x.d.url) + "' target='_blank' rel='noopener noreferrer'>Open the record</a><p>Click <a href='https://mitsoeservices.netlify.app/soe-hq/commitments-processor' target='_blank' rel='noopener noreferrer'>here</a> to process payment.</p></div>" +
-            (note ? "<div class='flag warn'>" + esc(note) + "</div>" : "");
+          showCreated(x.d,note);
         })
         .catch(function (e) { out.innerHTML = "<div class='flag bad'>Request failed: " + esc(String(e)) + "</div>"; })
-        .finally(function(){creating=false;document.getElementById("createBtn").disabled=false;});
+        .finally(function(){creating=false;document.getElementById("createBtn").disabled=!!createdRecordId;});
     }
   </script>
 </body>

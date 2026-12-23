@@ -1,0 +1,21 @@
+const {createHmac,timingSafeEqual}=require('node:crypto');
+const schedule=require('../../../commitment-schedule');
+const TABLE='bs2mgyyvx';
+const cell=(row,id)=>row[id]?.value;
+function receipt(recordId,plan,total,key){const data=Buffer.from(JSON.stringify({recordId,plan,total,expires:Date.now()+86400000})).toString('base64url');return data+'.'+createHmac('sha256',key).update('commitment-schedule:'+data).digest('base64url');}
+function readReceipt(token,key){try{const [data,signature,...extra]=String(token||'').split('.'),a=Buffer.from(signature,'base64url'),b=createHmac('sha256',key).update('commitment-schedule:'+data).digest();if(extra.length||a.length!==b.length||!timingSafeEqual(a,b))throw Error();const result=JSON.parse(Buffer.from(data,'base64url'));if(!Number.isSafeInteger(result.recordId)||result.recordId<=0||result.expires<Date.now())throw Error();result.plan=schedule.validate(result.plan,result.total);return result;}catch{throw Error('The schedule recovery link expired or is invalid. Check the commitment in Quickbase before retrying.');}}
+async function options(fetch,headers){const r=await fetch('https://api.quickbase.com/v1/fields?tableId='+TABLE,{headers});if(!r.ok)throw Error('Could not load scheduled-payment field settings.');const fields=await r.json();if(!Array.isArray(fields))throw Error('Invalid payment field settings.');for(const id of [11,12,13,24,25,42]){const f=fields.find(f=>f.id===id);if(!f||f.properties?.formula)throw Error('Payment field settings changed. Nothing was created.');}if(!fields.find(f=>f.id===24).properties?.choices?.includes('Projected'))throw Error('Projected payments are not available.');const link=fields.find(f=>f.id===42);if(link.properties?.masterTableId!=='bs2metn5i')throw Error('Payment relationship changed.');return {types:fields.find(f=>f.id===13).properties?.choices||[]};}
+function checkTypes(plan,types){for(const row of plan)if(row.type&&!types.includes(row.type))throw Error('Select an allowed payment type, or leave it blank.');}
+async function readPayments(fetch,headers,id){const r=await fetch('https://api.quickbase.com/v1/records/query',{method:'POST',headers,body:JSON.stringify({from:TABLE,select:[3,42,25,24,11,12,13,34,35],where:'{42.EX.'+id+'}',options:{top:1000}})});const d=await r.json();if(!r.ok||!Array.isArray(d.data)||d.metadata?.totalRecords!==d.data.length||d.data.some(row=>Number(cell(row,42))!==id||!Number.isSafeInteger(Number(cell(row,3)))||Number(cell(row,3))<=0)||new Set(d.data.map(row=>Number(cell(row,3)))).size!==d.data.length)throw Error('Could not verify all linked payments. No retry writes were attempted.');return d.data;}
+function missingRows(plan,rows){const remaining=plan.slice();for(const row of rows){const index=remaining.findIndex(p=>{try{return schedule.year(cell(row,25))===schedule.year(p.fy)&&schedule.cents(cell(row,12))===schedule.cents(p.amount)&&String(cell(row,11)||'').slice(0,10)===p.date&&String(cell(row,13)||'')===p.type&&['Projected','Actual'].includes(cell(row,24))&&Number(cell(row,34)||0)===0&&Number(cell(row,35)||0)===0;}catch{return false;}});if(index<0)throw Error('The linked payments differ from this schedule. Review the record in Quickbase before adding payments.');remaining.splice(index,1);}return remaining;}
+async function complete(fetch,headers,id,plan){
+  const existing=await readPayments(fetch,headers,id),missing=missingRows(plan,existing);
+  if(missing.length){
+    const data=missing.map(p=>{const year=schedule.year(p.fy),fy=year===2100?'FY2100':'FY'+String(year).slice(-2);const record={42:{value:id},25:{value:fy},24:{value:'Projected'},12:{value:p.amount}};if(p.date)record[11]={value:p.date};if(p.type)record[13]={value:p.type};return record;});
+    try{await fetch('https://api.quickbase.com/v1/records',{method:'POST',headers,body:JSON.stringify({to:TABLE,data,fieldsToReturn:[3]})});}catch{/* Verify after a timeout before offering a retry. */}
+  }
+  const saved=await readPayments(fetch,headers,id);
+  if(missingRows(plan,saved).length)throw Error('The commitment exists, but its payment schedule is incomplete. Retry only the missing scheduled payments below.');
+  return saved.map(row=>Number(cell(row,3)));
+}
+module.exports={options,checkTypes,receipt,readReceipt,complete};

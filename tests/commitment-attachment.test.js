@@ -16,8 +16,8 @@ test('invalid or oversized attachment input is rejected before calling the model
  }
 });
 function ui(){const nodes={},calls=[];let ready;const get=id=>nodes[id] ||= {value:'',style:{},classList:{toggle(){}},listeners:{},addEventListener(k,fn){this.listeners[k]=fn;}};
- const context={document:{getElementById:get},Office:{onReady(fn){ready=fn;},CoercionType:{Text:'text'},AsyncResultStatus:{Succeeded:'ok'},context:{mailbox:{item:{subject:'Synthetic commitment',body:{getAsync(type,cb){cb({status:'ok',value:'See attached signed terms.'});}}}}}},fetch:async(url,opts)=>{
- const data=JSON.parse(opts.body);calls.push({url,data});return {ok:true,json:async()=>url.includes('parley-')?{result:{values:{name:'Synthetic award',amount:125000},flags:[]}}:data.mode==='choices'?{choices:{}}:{duplicate:false,matches:[]}};
+ const context={CommitmentSchedule:require('../commitment-schedule'),document:{getElementById:get},Office:{onReady(fn){ready=fn;},CoercionType:{Text:'text'},AsyncResultStatus:{Succeeded:'ok'},context:{mailbox:{item:{subject:'Synthetic commitment',body:{getAsync(type,cb){cb({status:'ok',value:'See attached signed terms.'});}}}}}},fetch:async(url,opts)=>{
+ const data=JSON.parse(opts.body);calls.push({url,data});return {ok:true,json:async()=>url.includes('parley-')?{result:{values:{name:'Synthetic award',amount:125000},flags:[]}}:data.mode==='choices'?{choices:{}}:data.mode==='payment-options'?{paymentFields:[{id:13,properties:{choices:[]}}]}:{duplicate:false,matches:[]}};
  }};vm.runInNewContext(fs.readFileSync(require.resolve('../commitment.html'),'utf8').split('<script>')[1].split('</script>')[0],context);ready();return {context,get,calls};}
 test('textbox evidence reaches extraction and duplicate checks and survives extraction',async()=>{
  const h=ui();await new Promise(setImmediate);h.get('attachmentText').value='Signed attachment: $125,000 for Exampleton, Riley.';

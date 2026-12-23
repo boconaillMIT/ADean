@@ -1,4 +1,6 @@
 const {findMatches,issueReview,validReview}=require('./lib/commitment-duplicates');
+const Schedule=require('../../commitment-schedule');
+const Payments=require('./lib/commitment-payments');
 /*
   qb-commitment.js
   Netlify function (POST) for the Commitments table (bs2metn5i).
@@ -9,9 +11,9 @@ const {findMatches,issueReview,validReview}=require('./lib/commitment-duplicates
 
     { mode: "check", values: {...}, sourceText?: "..." }
         -> reads all existing commitments and returns likely matches, reasons and record links.
-    { mode: "create", values: {...}, sourceText?: "...", force?: true, reviewToken?: "...", attachment?: {...} }
-        -> always rechecks before creating. Similar names, recipient/email mentions and
-           department+amount matches require an explicit reviewed override. A signed ten-minute
+    { mode: "create", values: {...}, paymentSchedule:[{fy,amount,date?,type?}], sourceText?: "...", force?: true, reviewToken?: "...", attachment?: {...} }
+        -> requires a complete projected-payment schedule and rechecks duplicates before creating.
+           Same recipients or distinctive commitment titles require an explicit reviewed override. A signed ten-minute
            review token is bound to proposed values and current candidates; force alone cannot bypass.
            Lookup failure or incomplete pagination prevents creation. Existing rows are never edited.
 
@@ -50,8 +52,9 @@ exports.handler = async function (event) {
   try {
     if (body.mode === "choices") return await getChoices();
     if (body.mode === "payment-options") return await getPaymentOptions();
+    if (body.mode === "complete-schedule") return await recoverSchedule(body);
     if (body.mode === "check" || body.mode === "create") return await createCommitment(body.values || {}, body.force === true, body.attachment || null, body);
-    return json(400, { error: "mode must be 'choices', 'check' or 'create'" });
+    return json(400, { error: "mode must be 'choices', 'payment-options', 'check', 'create' or 'complete-schedule'" });
   } catch (err) {
     console.error("qb-commitment failed; no successful creation confirmed");
     return json(500, { error: String(err.message || err) });
@@ -65,6 +68,27 @@ async function getPaymentOptions() {
   return json(200, {paymentFields:fields.filter(field => [11,12,13,14,24,25,42].includes(field.id)).map(field => ({
     id:field.id,label:field.label,fieldType:field.fieldType,required:field.required,properties:field.properties
   }))});
+}
+
+async function finishSchedule(recordId,plan,total) {
+  const token=Payments.receipt(recordId,plan,total,process.env.QB_FINANCE_TOKEN||process.env.QB_RESEARCH_TOKEN);
+  const url='https://'+REALM+'/db/'+TABLE_ID+'?a=dr&rid='+recordId;
+  try {
+    const paymentIds=await Payments.complete(fetch,qbHeaders(),recordId,plan);
+    return json(200,{created:true,recordId,url,scheduleCreated:true,paymentIds});
+  } catch(error) {
+    return json(207,{created:true,recordId,url,scheduleCreated:false,recoveryToken:token,error:error.message});
+  }
+}
+async function recoverSchedule(body) {
+  const key=process.env.QB_FINANCE_TOKEN||process.env.QB_RESEARCH_TOKEN;
+  if(!key)throw Error('QuickBase finance access is not configured.');
+  const saved=Payments.readReceipt(body.recoveryToken,key);
+  const r=await fetch('https://api.quickbase.com/v1/records/query',{method:'POST',headers:qbHeaders(),body:JSON.stringify({from:TABLE_ID,select:[3,11],where:'{3.EX.'+saved.recordId+'}'})});
+  const data=await r.json();
+  if(!r.ok||data.data?.length!==1||Number(data.data[0][3]?.value)!==saved.recordId||Schedule.cents(data.data[0][11]?.value)!==Schedule.cents(saved.total))throw Error('The commitment changed or could not be verified. Review it in Quickbase.');
+  const settings=await Payments.options(fetch,qbHeaders());Payments.checkTypes(saved.plan,settings.types);
+  return finishSchedule(saved.recordId,saved.plan,saved.total);
 }
 
 async function getChoices() {
@@ -99,6 +123,10 @@ async function createCommitment(values, force, attachment, request = {}) {
   if (!rec[F.name]) {
     return json(400, { error: "Commitment name is required." });
   }
+  let plan;
+  if(request.mode==='create'){
+    try{plan=Schedule.validate(request.paymentSchedule,values.amount);}catch(error){return json(400,{error:error.message});}
+  }
 
   // Optional file for the Attachment field: { fileName, data } with data as base64.
   if (attachment && attachment.fileName && attachment.data) {
@@ -122,6 +150,9 @@ async function createCommitment(values, force, attachment, request = {}) {
   if(request.mode==='check')return json(200,response);
   if(matches.length&&!(force&&validReview(request.reviewToken,values,matches,sourceText,key)))return json(200,response);
 
+  const paymentSettings=await Payments.options(fetch,qbHeaders());
+  Payments.checkTypes(plan,paymentSettings.types);
+
   const r = await fetch("https://api.quickbase.com/v1/records", {
     method: "POST",
     headers: qbHeaders(),
@@ -136,5 +167,6 @@ async function createCommitment(values, force, attachment, request = {}) {
   }
   const id = (d.metadata && d.metadata.createdRecordIds && d.metadata.createdRecordIds[0]) ||
              (d.data && d.data[0] && d.data[0]["3"] && d.data[0]["3"].value);
-  return json(200, { created: true, recordId: id, url: "https://" + REALM + "/db/" + TABLE_ID + "?a=dr&rid=" + id });
+  if(!Number.isSafeInteger(Number(id))||Number(id)<=0)throw Error('Commitment creation was not confirmed. Check Quickbase before retrying.');
+  return finishSchedule(Number(id),plan,values.amount);
 }

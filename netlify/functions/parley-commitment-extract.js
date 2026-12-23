@@ -95,10 +95,11 @@ function applyDefaults(values, choices, emailDate) {
 
 exports.handler = async function (event) {
   if (event.httpMethod !== "POST") return json(405, { error: "Method Not Allowed" });
-  let subject, body, attachment_text, emailDate, choices;
-  try { ({ subject = "", body = "", attachment_text = "", emailDate, choices } = JSON.parse(event.body || "{}")); }
+  let subject, body, attachment_text, emailDate, choices, payment_types;
+  try { ({ subject = "", body = "", attachment_text = "", emailDate, choices, payment_types = [] } = JSON.parse(event.body || "{}")); }
   catch (e) { return json(400, { error: "Invalid JSON body" }); }
   if ([subject, body, attachment_text].some(value => typeof value !== "string")) return json(400, { error: "Subject, email body and pasted attachment text must be text." });
+  if(!Array.isArray(payment_types)||payment_types.some(type=>typeof type!=='string'||type.length>120)||payment_types.length>100)return json(400,{error:'Invalid payment types.'});
   if (!body.trim() && !attachment_text.trim()) return json(400, { error: "Email body and pasted attachment text are empty" });
   if ([subject, "EMAIL THREAD:", body, "PASTED ATTACHMENT TEXT:", attachment_text].join("\n").length > 50000) return json(413, { error: "Email and pasted attachment text exceed the 50,000-character limit. Shorten the pasted text and try again." });
 
@@ -119,7 +120,8 @@ Return ONLY this JSON, with no other text:
     "generalCategory": string|null, "detailedCategory": string|null,
     "adminContact": string|null, "notes": string|null
   },
-  "flags": [string]
+  "flags": [string],
+  "payment_schedule": [{"fy":"FY2027", "amount":number, "date":"YYYY-MM-DD"|"", "type":string|""}]
 }
 
 Field rules:
@@ -136,6 +138,7 @@ Field rules:
 - dateCommitted: the date of the message in which the commitment was approved or confirmed. If you cannot tell, use the emailDate given below.
 - notes: 2-4 sentences: what was committed, the purpose, the account, conditions or contingencies, who approved it, and any follow-up or reassessment terms.
 - adminContact: only if a staff contact for administering it is named.
+- payment_schedule: extract only explicitly stated payment amounts and fiscal years from the email and pasted attachment. Use an empty array when allocation across fiscal years is not stated; do not assume an even split. date is optional: leave it empty when only a fiscal year is given; never invent an exact date. MIT fiscal years run July 1 through June 30. The type is optional and must be one of ${JSON.stringify(payment_types)}, or empty if unspecified. These will be saved as Projected payments after the user reviews them. Flag missing or conflicting schedule terms for review. Do not include payments belonging to other funders or commitments.
 - Choice fields must be EXACTLY one of the allowed options below, or null if none fits:
 ${choiceLines}
 
