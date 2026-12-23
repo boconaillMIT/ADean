@@ -188,7 +188,7 @@
       var box = document.getElementById("flags");
       box.innerHTML = flags.concat(localFlags).map(function (f) { return "<div class='flag warn'>\u26A0 " + esc(f) + "</div>"; }).join("");
       document.getElementById("formWrap").style.display = "block";
-      renderPaymentRows(schedule && schedule.length ? schedule : [{fy:values.fyStart||'',amount:values.amount==null?'':values.amount,date:'',type:''}]);
+      renderPaymentRows(schedule && schedule.length ? schedule : [{fy:values.fyStart||'',amount:Number(values.years)>1||values.amount==null?'':values.amount,date:'',type:''}]);
       if(values.name) checkExisting();
     }
 

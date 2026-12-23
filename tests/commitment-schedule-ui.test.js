@@ -37,3 +37,7 @@ test('partial completion offers payment-only recovery and never repeats parent c
 test('even split is an explicit action and does not invent payment dates',async()=>{
  const h=harness();await fill(h);h.get('splitPaymentsBtn').listeners.click();const rows=h.context.readPaymentRows();assert.equal(rows.length,2);assert.equal(Number(rows[0].amount),62500);assert.equal(rows[0].date,'');
 });
+test('multi-year commitments without explicit terms do not put the whole amount in the first FY',async()=>{
+ const h=harness();await tick();h.context.fillForm({name:'Synthetic multi-year',amount:125000,fyStart:'FY27',years:3},[]);
+ assert.equal(h.get('pay_0_amount').value,'');h.context.createCommitment(false);await tick();assert(!h.calls.some(c=>c.mode==='create'));
+});
